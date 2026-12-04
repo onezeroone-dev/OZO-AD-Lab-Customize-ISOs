@@ -1,0 +1,38 @@
+# Knowledge
+
+Labels: **Verified** (observed or tested, with evidence) · **Inferred**
+(reasoned, not tested) · **Hypothesis** (to be tested)
+
+## Environment and commands
+
+- **No automated test suite exists.** No `tests/` folder and no Pester file. **Verified** (2026-12-04, repo listing).
+- Lint: `Invoke-ScriptAnalyzer -Path .\ozo-ad-lab-customize-isos.ps1`. On 2026-12-04: 8 Information-level `PSAvoidTrailingWhitespace`, nothing at Warning or Error. **Verified** (PSScriptAnalyzer 1.25.0, PowerShell 7.6.10). Weak evidence: class method bodies get little analysis. **Inferred**.
+- The script parses without errors. **Verified** (2026-12-04, PowerShell parser).
+- Local tooling: Pester 6.2.0, PSScriptAnalyzer 1.25.0, OZO 1.7.0, OZOLogger 1.1.0. **Verified** (2026-12-04).
+- A real run needs elevation, the ADK's `oscdimg.exe`, both evaluation ISOs (about 10 GB together) and tens of GB of free space. **Inferred** from the code.
+
+## Architecture and key facts
+
+- Version 1.0.1 (`PSScriptInfo` and CHANGELOG agree). `#Requires -Modules @{ModuleName="OZO";ModuleVersion="1.7.0"},OZOLogger -Version 5.1 -RunAsAdministrator`. The only script in the family with `#Requires -Version`. **Verified**.
+- One parameter, `-OZOADLabDir` (default `$Env:SystemDrive\ozo-ad-lab`). `[CmdletBinding(SupportsShouldProcess = $true)]`. **Verified**.
+- `Main` builds two `OzoISO` objects; each constructor runs the pipeline: validate, `Mount-DiskImage`, copy contents into `Builds\<Client|Server>`, `Dismount-DiskImage`, move `sources\install.wim` to `WIM\<Windows Client|Windows Server>`, `Export-WindowsImage` one index back (client index 1, server index 2), `oscdimg.exe -u2 -udfver102 -t -l<label> -b<efisys.bin> <build dir> <output>`, move the ISO to `%USERPROFILE%\Downloads` and `Unblock-File` it. Results are only logged via OZOLogger; nothing is output and the exit code is always 0. **Verified** (lines 36-287).
+- An ISO is skipped if the customised ISO already exists in Downloads or in `ISO\`. **Verified** (lines 143-153).
+- Output names `OZO-AD-Lab-Client.iso` and `OZO-AD-Lab-Server.iso` in Downloads are the defaults consumed by OZO-AD-Lab-Create-VMs and checked by OZO-AD-Lab-Implement-Installation-Prerequisites. **Verified** (cross-reading).
+- Server index 2 is assumed to be the edition the answer file expects (the OZO-AD-Lab repo has a catalog for `Windows Server 2025 SERVERSTANDARD`). **Inferred**; confirm in M1.
+
+## Pitfalls and fixes
+
+- **`-WhatIf` advertised but not honoured:** `SupportsShouldProcess` is declared (line 31) but `$PSCmdlet.ShouldProcess` is never called. Whether the inner cmdlets inherit `$WhatIfPreference` inside class methods is unclear, so `-WhatIf` may perform the full build. **Hypothesis**: test the scoping with a small script (see STATUS.md next step 2).
+- **`oscdimg` failure reported as success:** `Start-Process -Wait` (line 260) doesn't throw on a non-zero exit code, and the exit code isn't read. Fix: `-PassThru` and check `.ExitCode`. **Verified** (reading; documented `Start-Process` behaviour).
+- **Paths with spaces break `oscdimg`:** the argument string on line 260 doesn't quote `$esbp`, `$cibd` or `$ciop`, so `-OZOADLabDir "C:\My Lab"` would fail. **Inferred**.
+- **Partial-failure leftovers:** if a step after the copy fails, the build folder keeps the copied ISO contents and `install.wim` may sit in `WIM\`. A re-run then exports into an existing `install.wim`, and `Export-WindowsImage` appends rather than replaces. **Hypothesis**.
+- If `Mount-DiskImage` succeeds but `Get-Volume` fails (line 176), the ISO stays mounted. **Verified** (reading).
+- Unused values: `CustomISOMountDir` is passed but never used; `$sourceIndex` property (line 90) is never set. **Verified** (reading).
+
+## Developed expertise
+
+- None yet beyond the observations above.
+
+## Hypotheses to test
+
+- DISM cmdlets (`Export-WindowsImage`) and `Mount-DiskImage` behave the same under PowerShell 7; the script only claims 5.1. **Hypothesis**.
