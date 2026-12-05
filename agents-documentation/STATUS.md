@@ -1,26 +1,50 @@
 # Status: resume here
 
-Last handoff: 2026-12-04
+Last handoff: 2026-12-05
 
-Onboarding. The project was read for the first time with agents on 2026-12-04 and an onboarding plan was written ([plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md](plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md)). No code or project docs were changed. Early observations (unverified) are in [KNOWLEDGE.md](KNOWLEDGE.md). The most serious: `-WhatIf` is advertised (`SupportsShouldProcess`) but never honoured by the script's own logic, and `oscdimg.exe` failures are reported as success because its exit code is never checked. There is no automated test suite, which is a critical gap.
+Part of the OZO Lab rework (decisions and release order in
+`~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`). By the human's
+decision this repo stays Windows-only and keeps its name until Linux elements
+are added. Phase 1 read-only reviews (Pshelly, Dinny, Commela, Lawra,
+Contesta) on 2026-12-05 found that it **does need one small change** for the
+rework: its `-OZOADLabDir` default is `C:\ozo-ad-lab` (`ozo-ad-lab-customize-isos.ps1:32`),
+but the new prerequisites script extracts to `C:\ozo-lab`, so with no
+parameters the flow breaks. Full findings:
+`~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
+Nothing in this repo has changed. There is no test suite (critical).
+
+The 2026-12-04 `-WhatIf` concern is confirmed by Commela and Pshelly:
+`SupportsShouldProcess` is declared but `ShouldProcess` is never called, so
+`-WhatIf` would still build ISOs.
 
 ## Blocker
 
-None.
+The human's decision on the default-folder change (below).
 
 ## Next steps
 
-1. Finish M1: follow section (a) of the onboarding plan. Read the write-up page linked from `../README.md` and the OZO-AD-Lab repo's `Builds/` layout.
-2. M2: Pshelly's code review, plan section (b). First experiment (safe, no elevation needed): check whether cmdlets called inside a class method see the script's `$WhatIfPreference` (a short script with `[CmdletBinding(SupportsShouldProcess)]` whose class method calls `New-Item` on a scratch path, run with `-WhatIf`; if the file appears, `-WhatIf` is ignored), to settle how dangerous the `-WhatIf` finding is.
-3. M4: build the Pester suite, plan section (d).
-4. M3: Commela's pass, plan section (c); README links point at an old OZO-AD-Lab release (v0.0.3).
+1. Ask the human whether to release 1.1.0 with Pshelly's rule: if
+   `-OZOADLabDir` isn't given, use `C:\ozo-lab`; if only `C:\ozo-ad-lab`
+   exists, use it and log that. Keep the parameter name. It must be published
+   in release step 2, alongside the new prerequisites script.
+2. If yes: Pshelly makes the change with a small Pester suite (folder choice
+   at minimum; a test that fails on 1.0.1), version 1.1.0, CHANGELOG; Commela
+   updates help and README (her list in the review).
+3. Ask whether 1.1.0 also takes the safety fixes: honour `-WhatIf`, check
+   `oscdimg`'s exit code and quote its paths, dismount on failure. And
+   whether to adopt Dinny's no-prompt boot (`efisys_noprompt.bin`), which must
+   ship together with `ozo-lab-create-vms -AD` booting hard disk first; a
+   no-prompt ISO wipes disk 0 with no prompt and is dangerous with the frozen
+   `ozo-ad-lab-create-vms` 1.1.0 (DVD first). Lab-test before adopting.
 
 ## Done but unverified
 
-- Nothing executable changed. PSScriptAnalyzer baseline in KNOWLEDGE.md was run 2026-12-04.
+- Nothing changed in this repo.
 
 ## Open questions
 
-- Should `-WhatIf` be implemented properly, or `SupportsShouldProcess` removed? Removing it breaks anyone passing `-WhatIf` today, so implementing it is the compatible choice.
-- The `PSScriptInfo` `.AUTHOR` here uses a different email domain from the sibling scripts. Intentional?
-- Should a failed customisation make the script exit non-zero (opt-in), so it can be chained?
+- The default-folder change and its release timing (above).
+- Safety fixes and no-prompt boot in the same release, or later?
+- `.AUTHOR` uses an employer email address (`ozo-ad-lab-customize-isos.ps1:6`),
+  unlike the rest of the family. Intentional? (Public on the Gallery.)
+- GPL wording: `GPL-2.0-only` everywhere (Lawra's recommendation)?
