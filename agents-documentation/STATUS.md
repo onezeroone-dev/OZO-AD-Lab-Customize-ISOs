@@ -38,13 +38,15 @@ None.
 
 ## Next steps
 
-1. **At release:** set the CHANGELOG date (the `2026-Dec-05` rows are
-   placeholders); squash-merge with the other OZO Lab repos (global
-   STATUS step 1).
-2. **Real run** during the AD lab rebuild from scratch on `ZA-XPS-8940`.
-   Check that both ISOs in Downloads aren't blocked
+1. **Build test from the local `development` branch** (global STATUS step 1):
+   the human runs `ozo-ad-lab-customize-isos.ps1` from this working copy,
+   after the prerequisites `-Customization` run, on `ZA-XPS-8940`. Check
+   that both ISOs in Downloads aren't blocked
    (`Get-Item <iso> -Stream Zone.Identifier` finds nothing). Then rerun
    once: both ISOs skipped, exit 0.
+2. **At release** (global STATUS step 3, after OZO-Lab v2.0.0): set the
+   CHANGELOG date (the `2026-Dec-05` rows are placeholders), then
+   `merge-release`.
 
 ## Done but unverified
 
