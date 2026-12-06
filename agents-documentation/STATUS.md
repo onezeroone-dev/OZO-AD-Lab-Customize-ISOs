@@ -24,9 +24,13 @@ Phase 2 step 4 is done here:
   organisation, and never publish them (global OVERVIEW.md).
 
 **Tests:** `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1`, and the same
-with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`. Both gave
-29/29, exit 0, on 2026-12-05. PSSA: 0 findings. Contesta hasn't audited the
-suite yet.
+with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`. Contesta's final official run (2026-12-05) was **green and sound**:
+39/39 on 7 and 5.1, exit 0; PSSA 0. Her audit found no test of which
+edition is exported (proven by swapping the indexes); Pshelly added it,
+plus tests for five failure paths. Pshelly also fixed two bugs, each with
+tests that fail on the old code: an Unblock-File failure was reported as a
+failed move, and a rerun left a still-blocked ISO skipped with exit 0 (D7).
+Paths with `[` or `]` were read as wildcards (now `-LiteralPath`).
 
 ## Blocker
 
@@ -34,16 +38,18 @@ None.
 
 ## Next steps
 
-1. **Contesta:** audit and official run on 7 and 5.1. Run her only when no
-   other agent is editing this repo.
-2. **At release:** set the CHANGELOG date (the `2026-Dec-05` rows are
-   placeholders).
-3. **Real run** during the AD lab rebuild from scratch on `ZA-XPS-8940`;
-   rerun it once to see the skip and exit 0.
+1. **At release:** set the CHANGELOG date (the `2026-Dec-05` rows are
+   placeholders); squash-merge with the other OZO Lab repos (global
+   STATUS step 1).
+2. **Real run** during the AD lab rebuild from scratch on `ZA-XPS-8940`.
+   Check that both ISOs in Downloads aren't blocked
+   (`Get-Item <iso> -Stream Zone.Identifier` finds nothing). Then rerun
+   once: both ISOs skipped, exit 0.
 
 ## Done but unverified
 
-- The script hasn't built a real ISO since these changes.
+- The script hasn't built a real ISO since these changes, including the
+  unblock on rerun (D7).
 
 ## Open questions
 

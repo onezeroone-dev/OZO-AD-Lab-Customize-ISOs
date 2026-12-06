@@ -36,3 +36,10 @@ supersedes the old one, and note that in the old entry.
 - **Alternatives:** Keep 1.1.0's development behaviour: an existing ISO fails validation, so the run exits 1 and the operator must delete the old ISOs to rebuild. Rejected.
 - **Why:** The 1.0.x README promised existing ISOs are skipped, and backwards compatibility comes first; anyone rerunning the whole customization flow shouldn't see a failure. Commela found the change during the step 4 docs pass; the human decided.
 - **Status:** Built by Pshelly 2026-12-05 with 4 tests that fail on the old code; README, help and CHANGELOG match.
+
+## D7: A rerun unblocks the custom ISO in Downloads before skipping it (2026-12-05)
+
+- **Decision:** When a rerun finds a custom ISO already in Downloads, it runs `Unblock-File` on it before reporting it skipped. If that unblock fails, the ISO isn't reported as skipped and the run exits 1. An unblock failure right after the move gets its own message, not "Failed to move". Both messages give the exact `Unblock-File -LiteralPath '<path>'` command.
+- **Alternatives:** document the old behaviour as a known edge case (a rerun reported a still-blocked ISO as skipped, exit 0).
+- **Why:** The human accepted the edge case only if there was no simple fix; there was one (one idempotent call). D6 still holds: a clean rerun with both ISOs present skips both and exits 0.
+- **Status:** Built by Pshelly 2026-12-05 with regression tests that fail on the old code; Commela reviewed the wording; Contesta's final run was green and sound.

@@ -9,6 +9,9 @@
 |2026-Dec-05|1.1.0|Fixed: the script no longer adds a second Windows image to an `install.wim` left in the build folder by an earlier run; it stops and asks you to remove the file.|
 |2026-Dec-05|1.1.0|Changed: the script exits with 1 when an ISO that doesn't exist yet can't be built, and 0 otherwise; before, it always exited with 0.|
 |2026-Dec-05|1.1.0|Changed: an ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped, and doesn't change the exit code, so running the script again after a successful run exits with 0.|
+|2026-Dec-05|1.1.0|Fixed: when the custom ISO can't be unblocked after the move to your Downloads folder, the script reports an unblock failure; before, it reported a failed move, though the move had worked.|
+|2026-Dec-05|1.1.0|Changed: running the script again unblocks a custom ISO it finds in your Downloads folder before skipping it; if the unblock fails, the script reports it and exits with 1 instead of skipping the ISO.|
+|2026-Dec-05|1.1.0|Fixed: paths that contain `[` or `]`, such as a lab folder or user profile whose name includes them, now work; before, the script read the brackets as wildcards, so it reported `oscdimg.exe`, the evaluation ISO or the build folder as missing, or failed to move the custom ISO.|
 |2026-Dec-05|1.1.0|Fixed: the help message for `-OZOADLabDir` (alias `-OZOLabDir`) now describes the lab folder, matching the parameter's help.|
 |2026-Dec-05|1.1.0|Changed: the script requires the OZOLogger 1.1.0 module, and no longer requires the OZO module, which it didn't use. The script's author address is now `alievertz@onezeroone.dev`.|
 |2026-Sep-20|1.0.1|Minor bugfix.|

@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 4: Contesta's audit)
+
+- Agents: consultant, Contesta, Pshelly, Commela
+- Contesta audited the suite: no test checked which edition is exported (proven by swapping indexes). Pshelly added it and five failure-path tests, fixed the Unblock-File handling (D7, the human's call) and bracket paths (`-LiteralPath`), and gave the messages the exact `Unblock-File` command.
+- Commela reviewed comments, help, README and CHANGELOG. Contesta's final official run: green and sound, 39/39 on 7 and 5.1.
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 4)
 
 - Agents: consultant, Commela, Pshelly, Lawra, PaulBlart

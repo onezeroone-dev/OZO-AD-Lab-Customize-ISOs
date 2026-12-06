@@ -87,18 +87,18 @@ For each ISO, client first and then server, the script:
 3. dismounts the evaluation ISO;
 4. keeps only the Windows edition that the lab uses: index 1 of the client evaluation ISO and index 2 of the server evaluation ISO;
 5. creates the custom ISO with `oscdimg.exe`, in the lab's `ISO` folder;
-6. moves the custom ISO to your *Downloads* folder.
+6. moves the custom ISO to your *Downloads* folder and unblocks it.
 
-If the custom ISO already exists, the script skips it and says so. If any other check fails, that ISO isn't built, and the script says why. If a step fails, the script stops building that ISO and says which step failed. The evaluation ISO is always dismounted, even after a failure. The script never deletes a file it didn't create: if a Windows image (`sources\install.wim`) is left in the build folder from an earlier, interrupted run, the script stops rather than add to it, and asks you to remove it.
+If the custom ISO already exists, the script skips it and says so. A custom ISO already in your *Downloads* folder is unblocked first; if that fails, the script reports the failure instead of skipping it. If any other check fails, that ISO isn't built, and the script says why. If a step fails, the script stops building that ISO and says which step failed. The evaluation ISO is always dismounted, even after a failure. The script never deletes a file it didn't create: if a Windows image (`sources\install.wim`) is left in the build folder from an earlier, interrupted run, the script stops rather than add to it, and asks you to remove it.
 
 The script writes its messages through OZOLogger, and ends with one of these exit codes:
 
 |Exit code|Meaning|
 |---------|-------|
-|`0`|Every ISO was built or already existed. With `-WhatIf`, or when you decline both confirmations, nothing is built and the exit code is `0`.|
-|`1`|At least one ISO that didn't exist yet couldn't be built. The messages say why.|
+|`0`|Every ISO was built or skipped because it already existed. With `-WhatIf`, or when you decline both confirmations, nothing is built and the exit code is `0`.|
+|`1`|At least one ISO that didn't exist yet couldn't be built, or an existing one in your *Downloads* folder couldn't be unblocked. The messages say why.|
 
-Running the script again after a successful run skips both ISOs and exits with `0`. To build an ISO again, move or delete it from your *Downloads* folder and from the lab's `ISO` folder first.
+Running the script again after a successful run unblocks the two ISOs in your *Downloads* folder, skips both and exits with `0`. To build an ISO again, move or delete it from your *Downloads* folder and from the lab's `ISO` folder first.
 
 ## Hand over the custom ISOs
 When the script finishes, your *Downloads* folder holds:
@@ -126,6 +126,8 @@ The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.
 pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1
 ```
+
+The test script exits with `0` only when the whole run passed. Otherwise it exits with the number of failed tests, test files and setup blocks (at least `1`), so a test file that fails to load also fails the run. It writes a warning for each skipped test; skipped tests don't change the exit code. In an elevated session, it refuses to run and exits with `1`. Add `-Output Detailed` to list every test. To install Pester, run `Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck`; `-Force` installs it beside the Pester 3.4.0 that ships with Windows.
 
 To check the code with [PSScriptAnalyzer](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/overview), run:
 

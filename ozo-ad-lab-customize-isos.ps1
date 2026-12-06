@@ -26,9 +26,9 @@
 
     Run ozo-lab-implement-prerequisites -Customization first; it installs the Windows ADK Deployment Tools, extracts the OZO Lab release to C:\ozo-lab and downloads the evaluation ISOs into its ISO folder.
 
-    For each ISO, the script mounts the evaluation ISO, copies its contents into the build folder beside the lab's answer file and build scripts, keeps only the Windows edition the lab uses (index 1 of the client evaluation ISO, index 2 of the server evaluation ISO), and creates the ISO with oscdimg. The evaluation ISO is always dismounted, even after a failure. An ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped and isn't built again. An ISO is not built if its evaluation ISO or build folder is missing, or if oscdimg.exe isn't installed.
+    For each ISO, the script mounts the evaluation ISO, copies its contents into the build folder beside the lab's answer file and build scripts, keeps only the Windows edition the lab uses (index 1 of the client evaluation ISO, index 2 of the server evaluation ISO), and creates the ISO with oscdimg. The evaluation ISO is always dismounted, even after a failure. An ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped and isn't built again; one in your Downloads folder is unblocked first, and if that fails, the failure is reported instead. An ISO is not built if its evaluation ISO or build folder is missing, or if oscdimg.exe isn't installed.
 
-    The script writes its messages through OZOLogger. It exits with 0 when every ISO it was asked to build was built or already existed, and 1 otherwise.
+    The script writes its messages through OZOLogger. It exits with 0 when every ISO it was asked to build was built or was skipped because it already existed, and 1 otherwise.
     .PARAMETER OZOADLabDir
     Specifies the lab folder that ozo-lab-implement-prerequisites -Customization creates. The alias is OZOLabDir. If you don't give it, the script uses $Env:SystemDrive\ozo-lab, or $Env:SystemDrive\ozo-ad-lab from earlier versions if only that folder exists. A folder you give is used exactly, without that fallback.
     .PARAMETER WhatIf
@@ -179,7 +179,12 @@ Class OzoISO {
         ForEach ($ExistingPath in @($CustomISOMovePath,$CustomISOOutputPath)) {
             # Determine if the custom ISO already exists there
             If ((Test-Path -LiteralPath $ExistingPath) -eq $true) {
-                # Custom ISO exists; record it as skipped and return, so a rerun isn't a failure
+                # Custom ISO exists; determine if it is in the Downloads folder and fails to unblock, since unblocking it again is harmless
+                If ($ExistingPath -eq $CustomISOMovePath -And $this.UnblockISO($ExistingPath,"which already exists from an earlier run","run {0}, or move or delete it and run this script again") -eq $false) {
+                    # Custom ISO failed to unblock; return without recording it as skipped, so the run exits with 1
+                    return
+                }
+                # Custom ISO exists and any copy in Downloads is unblocked; record it as skipped and return, so a rerun isn't a failure
                 $this.Messages.Add(("Skipped, because " + $ExistingPath + " already exists; to build it again, move or delete it from your Downloads folder and from the lab's ISO folder"))
                 $this.Skipped = $true
                 return
@@ -228,19 +233,19 @@ Class OzoISO {
         # Control variable
         [Boolean] $Return = $true
         # Determine if oscdimg.exe is not present
-        If ((Test-Path -Path $OscdImgExePath) -eq $false) {
+        If ((Test-Path -LiteralPath $OscdImgExePath) -eq $false) {
             # oscdimg.exe not found; record it
             $this.Messages.Add(($OscdImgExePath + " not found. Please see https://onezeroone.dev/ozo-lab-part-ii-customization-prerequisites/ for more information"))
             $Return = $false
         }
         # Determine if the source ISO does not exist
-        If ((Test-Path -Path $SourceISOPath) -eq $false) {
+        If ((Test-Path -LiteralPath $SourceISOPath) -eq $false) {
             # Source ISO does not exist; record it
             $this.Messages.Add(($SourceISOPath + " does not exist"))
             $Return = $false
         }
         # Determine if the build folder does not exist
-        If ((Test-Path -Path $CustomISOBuildDir) -eq $false) {
+        If ((Test-Path -LiteralPath $CustomISOBuildDir) -eq $false) {
             # Build folder does not exist; record it
             $this.Messages.Add(($CustomISOBuildDir + " does not exist"))
             $Return = $false
@@ -368,14 +373,31 @@ Class OzoISO {
     Hidden [Boolean] MoveISO($CustomISOOutputPath,$CustomISOMovePath) {
         # Control variable
         [Boolean] $Return = $true
-        # Try to move the ISO to the Downloads folder and unblock it
+        # Try to move the ISO to the Downloads folder
         Try {
-            Move-Item -Path $CustomISOOutputPath -Destination $CustomISOMovePath -ErrorAction Stop
-            Unblock-File -Path $CustomISOMovePath -ErrorAction Stop
-            # Success
+            Move-Item -LiteralPath $CustomISOOutputPath -Destination $CustomISOMovePath -ErrorAction Stop
+            # Success; unblock it and return the result, since UnblockISO records its own failure
+            $Return = $this.UnblockISO($CustomISOMovePath,"after moving it to your Downloads folder","run this script again to unblock it, or run {0}")
         } Catch {
             # Failure; record it
-            $this.Messages.Add(("Failed to move the custom ISO from " + $CustomISOOutputPath + " to " + $CustomISOMovePath))
+            $this.Messages.Add(("Failed to move the custom ISO from " + $CustomISOOutputPath + " to " + $CustomISOMovePath + " with error " + $_))
+            $Return = $false
+        }
+        # Return
+        return $Return
+    }
+    # METHODS: UnblockISO method
+    Hidden [Boolean] UnblockISO($ISOPath,$Context,$Remedy) {
+        # Control variable
+        [Boolean] $Return = $true
+        # Try to unblock the ISO
+        Try {
+            Unblock-File -LiteralPath $ISOPath -ErrorAction Stop
+            # Success
+        } Catch {
+            # Failure; record it with the context and the remedy, whose {0} becomes the exact Unblock-File command, with any single quote in the path doubled
+            [String] $Command = ("Unblock-File -LiteralPath '" + $ISOPath.Replace("'","''") + "'")
+            $this.Messages.Add(("Failed to unblock " + $ISOPath + ", " + $Context + ", with error " + $_ + "; " + ($Remedy -f $Command)))
             $Return = $false
         }
         # Return

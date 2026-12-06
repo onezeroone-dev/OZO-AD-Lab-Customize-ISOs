@@ -35,9 +35,9 @@ BeforeAll {
     Function New-TestHost {
         [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes under the Pester TestDrive and changes process environment variables that AfterEach restores.')]
         [CmdletBinding()]
-        Param ([String]$LabFolder = "ozo-lab", [Boolean]$WithOscdimg = $true)
-        # Use a root with a space, so the oscdimg quoting is exercised
-        $Root = Join-Path -Path $TestDrive -ChildPath ("host " + [Guid]::NewGuid().Guid.Substring(0, 8))
+        Param ([String]$LabFolder = "ozo-lab", [Boolean]$WithOscdimg = $true, [String]$RootSuffix = "")
+        # Use a root with a space, so the oscdimg quoting is exercised; append RootSuffix, such as " [1]", to exercise wildcard characters
+        $Root = Join-Path -Path $TestDrive -ChildPath ("host " + [Guid]::NewGuid().Guid.Substring(0, 8) + $RootSuffix)
         $Env:SystemDrive = $Root
         $Env:USERPROFILE = Join-Path -Path $Root -ChildPath "Users\tester"
         ${Env:ProgramFiles(x86)} = Join-Path -Path $Root -ChildPath "Program Files (x86)"
@@ -207,11 +207,17 @@ Describe "ozo-ad-lab-customize-isos" {
             Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly
             Get-LogText | Should -Match "Failed to mount"
         }
-        It "dismounts each source ISO exactly once when a step after copying fails" {
+        It "dismounts each source ISO exactly once when a step after copying fails, reports the export failure and exits with 1" {
             $null = New-TestHost
             Mock -CommandName Export-WindowsImage -MockWith { Write-Error -Message "Injected export failure" }
+            $global:LASTEXITCODE = -1
             & $script:ScriptUnderTest
             Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to export Index 1 from .*Injected export failure"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Failed to export Index 2 from .*Injected export failure"
+            Get-LogText | Should -Not -Match "results: Success"
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
         }
         It "dismounts the source ISO when copying its contents fails" {
             $null = New-TestHost
@@ -268,6 +274,43 @@ Describe "ozo-ad-lab-customize-isos" {
             $global:LASTEXITCODE | Should -Be 0
             Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
         }
+        It "regression: unblocks each custom ISO it finds in Downloads before reporting it skipped" {
+            $Root = New-TestHost
+            ForEach ($Name in @("OZO-AD-Lab-Client.iso", "OZO-AD-Lab-Server.iso")) { Set-Content -LiteralPath (Join-Path -Path $Root -ChildPath ("Users\tester\Downloads\" + $Name)) -Value "earlier run" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            ForEach ($Name in @("OZO-AD-Lab-Client.iso", "OZO-AD-Lab-Server.iso")) {
+                $Expected = Join-Path -Path $Root -ChildPath ("Users\tester\Downloads\" + $Name)
+                Should -Invoke -CommandName Unblock-File -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Expected }
+            }
+            Should -Invoke -CommandName Unblock-File -Times 2 -Exactly
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Skipped"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Skipped"
+            $global:LASTEXITCODE | Should -Be 0
+        }
+        It "doesn't unblock a custom ISO found only in the lab's ISO folder, which isn't handed over" {
+            $Root = New-TestHost
+            Set-Content -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\ISO\OZO-AD-Lab-Client.iso") -Value "earlier run"
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Skipped"
+            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly -ParameterFilter { "$LiteralPath$Path" -like "*\ozo-lab\ISO\*" }
+        }
+        It "regression: reports a failed unblock of a custom ISO found in Downloads instead of skipping it, with the exact Unblock-File command, and exits with 1" {
+            # A path with a single quote and wildcard characters checks that the command quotes it correctly
+            $Root = New-TestHost -RootSuffix " O'Brien [1]"
+            $Existing = Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso"
+            Set-Content -LiteralPath $Existing -Value "earlier run"
+            Mock -CommandName Unblock-File -MockWith { Write-Error -Message "Injected unblock failure" } -ParameterFilter { $LiteralPath -eq $Existing }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: Failed to unblock " + $Existing + ", which already exists from an earlier run, with error ") + ".*Injected unblock failure" + [Regex]::Escape("; run Unblock-File -LiteralPath '" + $Existing.Replace("'", "''") + "', or move or delete it and run this script again"))
+            Get-LogText | Should -Not -Match "OZO-AD-Lab-Client results: Skipped"
+            # The failure doesn't trigger a build over the existing file, and the server ISO is still built
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly -ParameterFilter { $ImagePath -like "*client-evaluation.iso" }
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Success"
+            Get-Content -LiteralPath $Existing | Should -Be "earlier run"
+            $global:LASTEXITCODE | Should -Be 1
+        }
         It "still exits with 1 when one ISO is skipped and the other can't be built" {
             $Root = New-TestHost -WithOscdimg $false
             Set-Content -LiteralPath (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") -Value "earlier run"
@@ -276,6 +319,17 @@ Describe "ozo-ad-lab-customize-isos" {
             $global:LASTEXITCODE | Should -Be 1
             Get-LogText | Should -Match "OZO-AD-Lab-Client results: Skipped"
             Get-LogText | Should -Match "OZO-AD-Lab-Server results: .*oscdimg.exe not found"
+        }
+        It "regression: builds both ISOs when every path contains the wildcard characters [ and ], and passes the ISO to Move-Item literally" {
+            # Test-Path -Path would read [1] as a character class, so the lab, ADK and source paths would look missing
+            $Root = New-TestHost -RootSuffix " [1]"
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Not -Match "does not exist|not found"
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Success"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Success"
+            Should -Invoke -CommandName Move-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq (Join-Path -Path $Root -ChildPath "ozo-lab\ISO\OZO-AD-Lab-Client.iso") -and $Destination -eq (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") }
+            $global:LASTEXITCODE | Should -Be 0
         }
         It "still loads its classes without building anything when dot-sourced" {
             $null = New-TestHost
@@ -287,6 +341,76 @@ Describe "ozo-ad-lab-customize-isos" {
             @($Loaded | Where-Object { $null -ne $_ }).Count | Should -Be 2
             Should -Invoke -CommandName New-OZOLogger -Times 0 -Exactly
             Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
+        }
+    }
+
+    Describe "Image export" {
+        It "exports index <Index> of <Lab>'s evaluation WIM back into Builds\<Lab>\sources\install.wim" -ForEach @(
+            @{ Lab = "Client"; Index = 1; WIMFolder = "Windows Client" }
+            @{ Lab = "Server"; Index = 2; WIMFolder = "Windows Server" }
+        ) {
+            $Root = New-TestHost
+            $Source = Join-Path -Path $Root -ChildPath ("ozo-lab\WIM\" + $WIMFolder + "\install.wim")
+            $Destination = Join-Path -Path $Root -ChildPath ("ozo-lab\Builds\" + $Lab + "\sources\install.wim")
+            & $script:ScriptUnderTest
+            Should -Invoke -CommandName Export-WindowsImage -Times 2 -Exactly
+            Should -Invoke -CommandName Export-WindowsImage -Times 1 -Exactly -ParameterFilter { $SourceIndex -eq $Index -and $SourceImagePath -eq $Source -and $DestinationImagePath -eq $Destination }
+        }
+    }
+
+    Describe "Failure paths" {
+        It "reports a failed move of the custom ISO to Downloads, doesn't try to unblock it, doesn't report Success and exits with 1" {
+            $null = New-TestHost
+            Mock -CommandName Move-Item -MockWith { Write-Error -Message "Injected failure" } -ParameterFilter { "$Destination" -like "*\Downloads\*" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to move the custom ISO from .* with error .*Injected failure"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Failed to move the custom ISO from .* with error .*Injected failure"
+            Get-LogText | Should -Not -Match "results: Success"
+            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly
+            # oscdimg ran, so only the last step failed
+            Should -Invoke -CommandName Start-Process -Times 2 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "regression: reports a failed Unblock-File after the move as an unblock failure, not a failed move, and exits with 1" {
+            $Root = New-TestHost
+            Mock -CommandName Unblock-File -MockWith { Write-Error -Message "Injected unblock failure" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            ForEach ($Label in @("OZO-AD-Lab-Client", "OZO-AD-Lab-Server")) {
+                $Moved = Join-Path -Path $Root -ChildPath ("Users\tester\Downloads\" + $Label + ".iso")
+                Get-LogText | Should -Match ([Regex]::Escape($Label + " results: Failed to unblock " + $Moved + ", after moving it to your Downloads folder, with error ") + ".*Injected unblock failure" + [Regex]::Escape("; run this script again to unblock it, or run Unblock-File -LiteralPath '" + $Moved + "'"))
+            }
+            Get-LogText | Should -Not -Match "Failed to move"
+            Get-LogText | Should -Not -Match "results: Success"
+            # The move to Downloads ran for both ISOs, and the unblock was tried on the moved file
+            Should -Invoke -CommandName Move-Item -Times 2 -Exactly -ParameterFilter { "$Destination" -like "*\Downloads\*" }
+            Should -Invoke -CommandName Unblock-File -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") }
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "exports nothing and exits with 1 when the install WIM can't be moved to the WIM folder" {
+            $Root = New-TestHost
+            Mock -CommandName Move-Item -MockWith { Write-Error -Message "Injected failure" } -ParameterFilter { "$LiteralPath" -like "*\sources\install.wim" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: Failed to move " + (Join-Path -Path $Root -ChildPath "ozo-lab\Builds\Client\sources\install.wim") + " to " + (Join-Path -Path $Root -ChildPath "ozo-lab\WIM\Windows Client")))
+            Get-LogText | Should -Not -Match "results: Success"
+            Should -Invoke -CommandName Export-WindowsImage -Times 0 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "reports a failed dismount, builds nothing, doesn't report Success and exits with 1" {
+            $null = New-TestHost
+            Mock -CommandName Dismount-DiskImage -MockWith { Write-Error -Message "Injected failure" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to dismount "
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Failed to dismount "
+            Get-LogText | Should -Not -Match "results: Success"
+            # The Finally block tries again, because the ISO is still recorded as mounted
+            Should -Invoke -CommandName Dismount-DiskImage -Times 4 -Exactly
+            Should -Invoke -CommandName Export-WindowsImage -Times 0 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
         }
     }
 }
