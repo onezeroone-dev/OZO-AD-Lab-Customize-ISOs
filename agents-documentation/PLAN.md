@@ -8,16 +8,16 @@ The script is understood, reviewed, documented to the house standard and covered
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
 
-- [~] **M1: Understand the project**: ISO build pipeline, inputs from the previous step and OZO-AD-Lab, outputs for Create-VMs. Started 2026-12-04 (first read done). Plan: [plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md](plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md), section (a)
-- [ ] **M2: Initial code review**: Pshelly's review grouped must fix / should fix / consider, with PSScriptAnalyzer results. Plan section (b)
-- [ ] **M3: Comments and documentation pass with Commela**: house comment style, help and README accuracy. Plan section (c)
-- [ ] **M4: Automated test suite**: none exists (critical). Pester unit suite with mocks, plus a separate opt-in live set. Plan section (d)
+- [x] **M1: Understand the project**: ISO build pipeline, inputs from the previous step and OZO-Lab (then OZO-AD-Lab), outputs for Create-VMs. Started 2026-12-04 (first read done). Plan: [plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md](plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md), section (a). Done 2026-12-05 through the phase 1 reviews (M5).
+- [-] **M2: Initial code review**: Pshelly's review grouped must fix / should fix / consider, with PSScriptAnalyzer results. Plan section (b). Folded into M5 and M6 on 2026-12-05.
+- [-] **M3: Comments and documentation pass with Commela**: house comment style, help and README accuracy. Plan section (c). Folded into M7 on 2026-12-05.
+- [-] **M4: Automated test suite**: Pester unit suite with mocks, plus a separate opt-in live set. Plan section (d). Folded into M6 on 2026-12-05: the unit suite exists (`Tests/Invoke-UnitTests.ps1`). The live set wasn't built; the real run on rebuild day covers it.
 
 ## Plan variants
 
 | Plan file | Status | Notes |
 |---|---|---|
-| `plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md` | Draft | Onboarding plan written by Pshelly 2026-12-04; awaiting the human's review |
+| `plans/ozo-ad-lab-customize-isos-onboarding-plan-1.md` | Superseded | Onboarding plan written by Pshelly 2026-12-04; never approved, superseded by the OZO Lab rework on 2026-12-05 |
 
 ## OZO Lab rework (from 2026-12-05)
 
@@ -25,5 +25,5 @@ Cross-repo plan and release order: `~/Git/Orchestrator/claude/global-projects/oz
 
 - [x] **M5: Phase 1 reviews.** 2026-12-05 (Pshelly, Dinny, Commela, Lawra, Contesta, PaulBlart); findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
 - [x] **M6: Folder default, safety fixes and first Pester suite** (Pshelly). Done 2026-12-05: 1.1.0, `.AUTHOR`, D3's three defects; 25/25 on 7 and 5.1. History: Built 2026-12-05: 14/14 on 7.6.10 and 5.1, PSSA 0. Left: `.AUTHOR`, the three defects in D3.
-- [ ] **M7: Docs and licensing** (Commela, Lawra), then Contesta's audit.
+- [~] **M7: Docs and licensing** (Commela, Lawra), then Contesta's audit. Docs and licensing done 2026-12-05 (README, CHANGELOG 1.1.0, help, comments, SECURITY.md, `.NOTES` licence paragraph; D6 rerun fix by Pshelly). 29/29 on both editions. Contesta's audit is next.
 - [ ] **M8: Release 1.1.0** (D5), per the OZO Lab release order, after a real run in the AD lab rebuild.

@@ -245,6 +245,38 @@ Describe "ozo-ad-lab-customize-isos" {
             & $script:ScriptUnderTest @Arguments
             $global:LASTEXITCODE | Should -Be $ExitCode
         }
+        It "regression: skips a custom ISO that already exists in <Where>, says so, and exits with 0 (D6)" -ForEach @(
+            @{ Where = "the Downloads folder"; Relative = "Users\tester\Downloads\OZO-AD-Lab-Client.iso" }
+            @{ Where = "the lab's ISO folder"; Relative = "ozo-lab\ISO\OZO-AD-Lab-Client.iso" }
+        ) {
+            $Root = New-TestHost
+            $Existing = Join-Path -Path $Root -ChildPath $Relative
+            Set-Content -LiteralPath $Existing -Value "earlier run"
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            $global:LASTEXITCODE | Should -Be 0
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: Skipped, because " + $Existing + " already exists"))
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Success"
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly -ParameterFilter { $ImagePath -like "*client-evaluation.iso" }
+            Get-Content -LiteralPath $Existing | Should -Be "earlier run"
+        }
+        It "regression: exits with 0 on a rerun after both ISOs were built (D6)" {
+            $Root = New-TestHost
+            ForEach ($Name in @("OZO-AD-Lab-Client.iso", "OZO-AD-Lab-Server.iso")) { Set-Content -LiteralPath (Join-Path -Path $Root -ChildPath ("Users\tester\Downloads\" + $Name)) -Value "earlier run" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            $global:LASTEXITCODE | Should -Be 0
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
+        }
+        It "still exits with 1 when one ISO is skipped and the other can't be built" {
+            $Root = New-TestHost -WithOscdimg $false
+            Set-Content -LiteralPath (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") -Value "earlier run"
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            $global:LASTEXITCODE | Should -Be 1
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Skipped"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: .*oscdimg.exe not found"
+        }
         It "still loads its classes without building anything when dot-sourced" {
             $null = New-TestHost
             $Loaded = & {

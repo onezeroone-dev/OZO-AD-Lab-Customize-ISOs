@@ -29,3 +29,10 @@ supersedes the old one, and note that in the old entry.
 
 - **Decision:** This release is 1.1.0; the rest of D2 stands.
 - **Why:** The human's final version plan (global OVERVIEW.md, "Versions, final"): only the OZO-Lab release takes v2.0.0, as the signal for the whole lab; new software starts at 1.0.0 and updated software gets a minor bump.
+
+## D6: An existing ISO is skipped, and the run exits 0 (2026-12-05)
+
+- **Decision:** On a rerun, a custom ISO that already exists is reported as skipped, not as a failure, and the run exits 0 if nothing else failed.
+- **Alternatives:** Keep 1.1.0's development behaviour: an existing ISO fails validation, so the run exits 1 and the operator must delete the old ISOs to rebuild. Rejected.
+- **Why:** The 1.0.x README promised existing ISOs are skipped, and backwards compatibility comes first; anyone rerunning the whole customization flow shouldn't see a failure. Commela found the change during the step 4 docs pass; the human decided.
+- **Status:** Built by Pshelly 2026-12-05 with 4 tests that fail on the old code; README, help and CHANGELOG match.

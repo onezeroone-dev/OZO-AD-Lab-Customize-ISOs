@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 4)
+
+- Agents: consultant, Commela, Pshelly, Lawra, PaulBlart
+- Commela rewrote the README (the customization operator's last step, ending in the ISO hand-over), CHANGELOG 1.1.0, help and comments. She found a rerun exited 1; the human chose skip and exit 0 (D6), and Pshelly built it with 4 tests (29/29).
+- Lawra added the `.NOTES` licence paragraph and SECURITY.md (PaulBlart reviewed); the human chose same-organisation hand-over wording. Write-up links now use `ozo-lab-part-*`. The onboarding plan was marked superseded.
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 3a)
 
 - Agents: consultant, Pshelly

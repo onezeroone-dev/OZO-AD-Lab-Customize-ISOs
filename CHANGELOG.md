@@ -1,6 +1,16 @@
 # OZO AD Lab Customize ISOs Change Log
+
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-05|1.1.0|Changed: the default lab folder is `C:\ozo-lab`, which `ozo-lab-implement-prerequisites -Customization` creates. If only the earlier `C:\ozo-ad-lab` exists, the script uses it. A folder given with `-OZOADLabDir` is used exactly. New alias: `-OZOLabDir`.|
+|2026-Dec-05|1.1.0|Fixed: `-WhatIf` and `-Confirm` now work; before, `-WhatIf` still built the ISOs.|
+|2026-Dec-05|1.1.0|Fixed: oscdimg's paths are quoted, so a lab folder with spaces works, and a failed oscdimg run is reported instead of being treated as success.|
+|2026-Dec-05|1.1.0|Fixed: the evaluation ISO is dismounted after any failure; before, a failure could leave it mounted.|
+|2026-Dec-05|1.1.0|Fixed: the script no longer adds a second Windows image to an `install.wim` left in the build folder by an earlier run; it stops and asks you to remove the file.|
+|2026-Dec-05|1.1.0|Changed: the script exits with 1 when an ISO that doesn't exist yet can't be built, and 0 otherwise; before, it always exited with 0.|
+|2026-Dec-05|1.1.0|Changed: an ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped, and doesn't change the exit code, so running the script again after a successful run exits with 0.|
+|2026-Dec-05|1.1.0|Fixed: the help message for `-OZOADLabDir` (alias `-OZOLabDir`) now describes the lab folder, matching the parameter's help.|
+|2026-Dec-05|1.1.0|Changed: the script requires the OZOLogger 1.1.0 module, and no longer requires the OZO module, which it didn't use. The script's author address is now `alievertz@onezeroone.dev`.|
 |2026-Sep-20|1.0.1|Minor bugfix.|
 |2026-Sep-20|1.0.0|Initial release.|
 |2025-Mar-03|0.1.0|Testing release.|
