@@ -24,6 +24,6 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
 Cross-repo plan and release order: `~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`. M2 and M4 above are delivered through these milestones.
 
 - [x] **M5: Phase 1 reviews.** 2026-12-05 (Pshelly, Dinny, Commela, Lawra, Contesta, PaulBlart); findings in `~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
-- [~] **M6: Folder default, safety fixes and first Pester suite** (Pshelly). Built 2026-12-05: 14/14 on 7.6.10 and 5.1, PSSA 0. Left: `.AUTHOR`, the three defects in D3.
+- [x] **M6: Folder default, safety fixes and first Pester suite** (Pshelly). Done 2026-12-05: 1.1.0, `.AUTHOR`, D3's three defects; 25/25 on 7 and 5.1. History: Built 2026-12-05: 14/14 on 7.6.10 and 5.1, PSSA 0. Left: `.AUTHOR`, the three defects in D3.
 - [ ] **M7: Docs and licensing** (Commela, Lawra), then Contesta's audit.
 - [ ] **M8: Release 1.1.0** (D5), per the OZO Lab release order, after a real run in the AD lab rebuild.

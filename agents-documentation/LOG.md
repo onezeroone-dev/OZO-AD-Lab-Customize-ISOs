@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 3a)
+
+- Agents: consultant, Pshelly
+- 1.1.0 (D5): `.AUTHOR` onezeroone.dev, ISO dismounted after failures, no appending to a leftover `install.wim`, exit 1 on failure, `#Requires` OZOLogger 1.1.0 only. 25/25 on 7 and 5.1.
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 1)
 
 - Agents: consultant, Pshelly
