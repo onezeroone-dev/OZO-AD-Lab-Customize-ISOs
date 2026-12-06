@@ -5,7 +5,7 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 
 ## Environment and commands
 
-- **No automated test suite exists.** No `tests/` folder and no Pester file. **Verified** (2026-12-04, repo listing).
+- **Unit tests** (unelevated), from the repo root: `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1` and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`. **Verified** 2026-12-05: 14/14 on PowerShell 7.6.10 and 5.1, exit 0 (Pshelly, rerun by the consultant). Lint: `Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1`, 0 findings. Contesta hasn't audited them yet.
 - Lint: `Invoke-ScriptAnalyzer -Path .\ozo-ad-lab-customize-isos.ps1`. On 2026-12-04: 8 Information-level `PSAvoidTrailingWhitespace`, nothing at Warning or Error. **Verified** (PSScriptAnalyzer 1.25.0, PowerShell 7.6.10). Weak evidence: class method bodies get little analysis. **Inferred**.
 - The script parses without errors. **Verified** (2026-12-04, PowerShell parser).
 - Local tooling: Pester 6.2.0, PSScriptAnalyzer 1.25.0, OZO 1.7.0, OZOLogger 1.1.0. **Verified** (2026-12-04).
@@ -22,7 +22,7 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 
 ## Pitfalls and fixes
 
-- **`-WhatIf` advertised but not honoured:** `SupportsShouldProcess` is declared (line 31) but `$PSCmdlet.ShouldProcess` is never called. Whether the inner cmdlets inherit `$WhatIfPreference` inside class methods is unclear, so `-WhatIf` may perform the full build. **Hypothesis**: test the scoping with a small script (see STATUS.md next step 2).
+- **`-WhatIf`:** before 1.1.0, `SupportsShouldProcess` was declared but `ShouldProcess` was never called. Since 2026-12-05 `ShouldProcess` gates each ISO, and a test covers it. With `-Confirm`, the inner cmdlets still prompt one by one (unchanged behaviour). **Verified** by the unit suite only.
 - **`oscdimg` failure reported as success:** `Start-Process -Wait` (line 260) doesn't throw on a non-zero exit code, and the exit code isn't read. Fix: `-PassThru` and check `.ExitCode`. **Verified** (reading; documented `Start-Process` behaviour).
 - **Paths with spaces break `oscdimg`:** the argument string on line 260 doesn't quote `$esbp`, `$cibd` or `$ciop`, so `-OZOADLabDir "C:\My Lab"` would fail. **Inferred**.
 - **Partial-failure leftovers:** if a step after the copy fails, the build folder keeps the copied ISO contents and `install.wim` may sit in `WIM\`. A re-run then exports into an existing `install.wim`, and `Export-WindowsImage` appends rather than replaces. **Hypothesis**.

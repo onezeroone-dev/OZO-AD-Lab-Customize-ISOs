@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-05 (OZO Lab rework, phase 2 step 1)
+
+- Agents: consultant, Pshelly
+- Pshelly made the `C:\ozo-lab` default with fallback, real `-WhatIf`, the oscdimg exit check and quoting, and the first Pester suite: 14/14 on 7.6.10 and 5.1; PSSA 0.
+- The human chose 2.0.0, the remaining defect fixes and the onezeroone.dev author address (D2-D4).
+
 ## 2026-12-05 (OZO Lab rework, phase 1)
 
 - Agents: consultant, Pshelly, Dinny, Commela, Lawra, Contesta

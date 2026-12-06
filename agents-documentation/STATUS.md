@@ -2,49 +2,57 @@
 
 Last handoff: 2026-12-05
 
-Part of the OZO Lab rework (decisions and release order in
-`~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`). By the human's
-decision this repo stays Windows-only and keeps its name until Linux elements
-are added. Phase 1 read-only reviews (Pshelly, Dinny, Commela, Lawra,
-Contesta) on 2026-12-05 found that it **does need one small change** for the
-rework: its `-OZOADLabDir` default is `C:\ozo-ad-lab` (`ozo-ad-lab-customize-isos.ps1:32`),
-but the new prerequisites script extracts to `C:\ozo-lab`, so with no
-parameters the flow breaks. Full findings:
-`~/Git/Orchestrator/claude/global-projects/ozo-lab/REWORK-PHASE1-REVIEW.md`.
-Nothing in this repo has changed. There is no test suite (critical).
+Part of the OZO Lab rework (decisions and release order:
+`~/Git/Orchestrator/claude/global-projects/ozo-lab/OVERVIEW.md`). The repo
+stays Windows-only and keeps its name until Linux elements are added. Its next
+release is **1.1.0** (D5).
 
-The 2026-12-04 `-WhatIf` concern is confirmed by Commela and Pshelly:
-`SupportsShouldProcess` is declared but `ShouldProcess` is never called, so
-`-WhatIf` would still build ISOs.
+On 2026-12-05 Pshelly made these changes:
+- `C:\ozo-lab` is the default, with a `C:\ozo-ad-lab` fallback, and there's a
+  new `-OZOLabDir` alias;
+- `ShouldProcess` now gates each ISO, so `-WhatIf` is real;
+- oscdimg is run with `-PassThru`, its exit code is checked and its paths are
+  quoted;
+- the main block is guarded so tests can load the script;
+- GPL-2.0-only, 2025-2026;
+- the first Pester suite.
+
+**Tests:** `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1` and
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`.
+Both gave 14/14, exit 0, on 2026-12-05 (Pshelly, rerun by the consultant).
+PSScriptAnalyzer: 0 findings.
 
 ## Blocker
 
-The human's decision on the default-folder change (below).
+None.
 
 ## Next steps
 
-1. Ask the human whether to release 1.1.0 with Pshelly's rule: if
-   `-OZOADLabDir` isn't given, use `C:\ozo-lab`; if only `C:\ozo-ad-lab`
-   exists, use it and log that. Keep the parameter name. It must be published
-   in release step 2, alongside the new prerequisites script.
-2. If yes: Pshelly makes the change with a small Pester suite (folder choice
-   at minimum; a test that fails on 1.0.1), version 1.1.0, CHANGELOG; Commela
-   updates help and README (her list in the review).
-3. Ask whether 1.1.0 also takes the safety fixes: honour `-WhatIf`, check
-   `oscdimg`'s exit code and quote its paths, dismount on failure. And
-   whether to adopt Dinny's no-prompt boot (`efisys_noprompt.bin`), which must
-   ship together with `ozo-lab-create-vms -AD` booting hard disk first; a
-   no-prompt ISO wipes disk 0 with no prompt and is dangerous with the frozen
-   `ozo-ad-lab-create-vms` 1.1.0 (DVD first). Lab-test before adopting.
+1. **Pshelly:**
+   - Set the version to 1.1.0.
+   - Change `.AUTHOR` to `Andy Lievertz <alievertz@onezeroone.dev>` (D4).
+   - Fix the three remaining defects (D3), each with a test that fails on the
+     old code:
+     - dismount the ISO after a failure;
+     - stop `Export-WindowsImage` appending on a rerun (start from a clean
+       target);
+     - return a non-zero exit code on failure.
+   - Optional nit: drop `#Requires OZO 1.7.0`, because the script calls no
+     OZO function.
+   - Rerun the suite on both editions.
+2. **Step 4:** Commela, then Lawra, then Contesta.
+   - Commela covers the folder fallback, `-OZOLabDir`, real `-WhatIf`, the
+     CHANGELOG 1.1.0 entry and the help prose.
+   - Lawra checks the licence text.
+   - Contesta audits and runs the suite.
+3. Real run as part of the AD lab rebuild from scratch on `ZA-XPS-8940`.
 
 ## Done but unverified
 
-- Nothing changed in this repo.
+- The script hasn't built a real ISO since these changes.
 
 ## Open questions
 
-- The default-folder change and its release timing (above).
-- Safety fixes and no-prompt boot in the same release, or later?
-- `.AUTHOR` uses an employer email address (`ozo-ad-lab-customize-isos.ps1:6`),
-  unlike the rest of the family. Intentional? (Public on the Gallery.)
-- GPL wording: `GPL-2.0-only` everywhere (Lawra's recommendation)?
+- Dinny's no-prompt boot (`efisys_noprompt.bin`) isn't scheduled. It would
+  have to ship together with Create-VMs booting from the hard disk first.
+  Raise it after the rebuild if it's wanted.
