@@ -26,7 +26,7 @@
 
     Run ozo-lab-implement-prerequisites -Customization first; it installs the Windows ADK Deployment Tools, extracts the OZO Lab release to C:\ozo-lab and downloads the evaluation ISOs into its ISO folder.
 
-    For each ISO, the script copies the build folder (Builds\Client or Builds\Server, where the operator edits the answer file and build scripts) into a new staging folder in the lab's Mount folder that only administrators can change, without following junctions or symbolic links, and never writes, moves or deletes anything in the build folder; it refuses a build folder that holds a junction or symbolic link. It mounts the evaluation ISO without a drive letter at a folder in the lab's Mount folder (for example C:\ozo-lab\Mount\microsoft-windows-client-evaluation), so it never appears in Explorer as a drive; copies its contents into the staging folder, where the ISO's files replace any of the operator's files with the same name; keeps only the Windows edition the lab uses (index 1 of the client evaluation ISO, index 2 of the server evaluation ISO); and creates the ISO with oscdimg. The staging folder is removed at the end, even after a failure, so the build needs no more disk space than earlier versions, which copied the evaluation ISO into the build folder. The ISOs are saved in the Downloads folder of the account signed in to the desktop, which may not be the elevated account running the script. If accounts other than administrators and the operator can change the lab folder, as they can a C:\ozo-ad-lab from earlier versions, the script warns, but still builds. The mount point is always removed and the evaluation ISO always dismounted, even after a failure. A mount point or mounted evaluation ISO left by an interrupted earlier run is removed or dismounted first. The Mount folder must exist; ozo-lab-implement-prerequisites -Customization creates it. An ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped and isn't built again; one in your Downloads folder is unblocked first, and if that fails, the failure is reported instead. An ISO is not built if its evaluation ISO, build folder or the Mount folder is missing, or if oscdimg.exe isn't installed.
+    For each ISO, the script copies the build folder (Builds\Client or Builds\Server, where the operator edits the answer file and build scripts) into a new staging folder in the lab's Mount folder that only administrators can change, without following junctions or symbolic links, and never writes, moves or deletes anything in the build folder; it refuses a build folder that holds a junction or symbolic link. It mounts the evaluation ISO without a drive letter at a folder in the lab's Mount folder (for example C:\ozo-lab\Mount\microsoft-windows-client-evaluation), so it never appears in Explorer as a drive; copies its contents into the staging folder, where the ISO's files replace any of the operator's files with the same name; keeps only the Windows edition the lab uses (index 1 of the client evaluation ISO, index 2 of the server evaluation ISO); and creates the ISO with oscdimg. The staging folder is removed at the end, even after a failure, so the build needs no more disk space than earlier versions, which copied the evaluation ISO into the build folder. The ISOs are saved in the Downloads folder of the account signed in to the desktop, which may not be the elevated account running the script. Each ISO is given its own permissions (full control for that account, Administrators and SYSTEM) while it is still in the lab's ISO folder, and only then moved; the script refuses to save an ISO in a Downloads folder that is, or sits below, a junction or symbolic link. If File Explorer runs as more than one account in this session, the script can't tell whose Downloads folder to use, so it builds nothing, names the accounts and exits with 1. If accounts other than administrators and the operator can change the lab folder, as they can a C:\ozo-ad-lab from earlier versions, the script warns, but still builds. The mount point is always removed and the evaluation ISO always dismounted, even after a failure. A mount point or mounted evaluation ISO left by an interrupted earlier run is removed or dismounted first. The Mount folder must exist; ozo-lab-implement-prerequisites -Customization creates it. An ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped and isn't built again; one in your Downloads folder is unblocked first, and if that fails, the failure is reported instead. An ISO is not built if its evaluation ISO, build folder or the Mount folder is missing, or if oscdimg.exe isn't installed.
 
     The script writes its messages through OZOLogger. It exits with 0 when every ISO it was asked to build was built or was skipped because it already existed, and 1 otherwise.
     .PARAMETER OZOADLabDir
@@ -83,7 +83,18 @@ Class Main {
         $this.ozoLogger.Write("Process starting.","Information")
         # Set the operator: the account the desktop is signed in as, which may not be the elevated account running this script; the ISOs go to its Downloads folder (D9)
         [String] $CurrentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        [String] $OperatorSid = [Main]::GetDesktopSid()
+        [String[]] $DesktopSids = [Main]::GetDesktopSids()
+        # Determine if Explorer runs as more than one account in this session; then the operator is unknown, so refuse (the human, 2026-12-07)
+        If ($DesktopSids.Count -gt 1) {
+            # Several accounts; log the refusal naming each, set the exit code and build nothing
+            $this.ozoLogger.Write(("Refusing to build the ISOs, because File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { [Main]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell which account the ISOs are for. Close the File Explorer windows of every account but yours, or sign out and back in, and run this script again."),"Error")
+            $this.ExitCode = 1
+            $this.ozoLogger.Write("Process complete.","Information")
+            return
+        }
+        [String] $OperatorSid = ""
+        # Determine if one desktop account was found
+        If ($DesktopSids.Count -eq 1) { $OperatorSid = $DesktopSids[0] }
         $this.downloadsDirectory = (Join-Path -Path $Env:USERPROFILE -ChildPath "Downloads")
         # Determine if the desktop is signed in as another account than the one running the script
         If ([String]::IsNullOrEmpty($OperatorSid) -eq $false -And $OperatorSid -ne $CurrentSid) {
@@ -127,7 +138,8 @@ Class Main {
                 (Join-Path -Path $this.ozoADLabDirectory  -ChildPath "ISO\OZO-AD-Lab-Client.iso"),
                 (Join-Path -Path $this.ozoADLabDirectory  -ChildPath "WIM\Windows Client"),
                 1,
-                (Join-Path -Path $this.ozoADLabDirectory -ChildPath "ISO\microsoft-windows-client-evaluation.iso")
+                (Join-Path -Path $this.ozoADLabDirectory -ChildPath "ISO\microsoft-windows-client-evaluation.iso"),
+                $OperatorSid
             )))
         } Else {
             # ShouldProcess does not confirm; log it
@@ -144,7 +156,8 @@ Class Main {
                 (Join-Path -Path $this.ozoADLabDirectory  -ChildPath "ISO\OZO-AD-Lab-Server.iso"),
                 (Join-Path -Path $this.ozoADLabDirectory  -ChildPath "WIM\Windows Server"),
                 2,
-                (Join-Path -Path $this.ozoADLabDirectory -ChildPath "ISO\microsoft-windows-server-evaluation.iso")
+                (Join-Path -Path $this.ozoADLabDirectory -ChildPath "ISO\microsoft-windows-server-evaluation.iso"),
+                $OperatorSid
             )))
         } Else {
             # ShouldProcess does not confirm; log it
@@ -163,37 +176,42 @@ Class Main {
         # Log a process end message
         $this.ozoLogger.Write("Process complete.","Information")
     }
-    # METHODS: GetDesktopSid static method
-    static [String] GetDesktopSid() {
-        # Try to read the owner SID of explorer.exe in this session; never guess the desktop account
+    # METHODS: TestSidFormat static method
+    static [Boolean] TestSidFormat([String]$Sid) {
+        # Return whether the text is a SID made only of S-1- and digits and hyphens, so it is safe in a CIM filter
+        return ($Sid -match '^S-1-[0-9-]+$')
+    }
+    # METHODS: GetDesktopSids static method
+    static [String[]] GetDesktopSids() {
+        # Try to read the owner SIDs of the Windows File Explorer processes in this session; only $Env:SystemRoot\explorer.exe counts, so a program named explorer.exe elsewhere can't pose as the desktop; never guess the desktop account
+        [System.Collections.Generic.List[String]] $Sids = @()
         Try {
             [Int32] $SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-            $Explorer = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)
-            # Determine if explorer.exe isn't running in this session
-            If ($Explorer.Count -eq 0) {
-                # Explorer isn't running; return an empty string
-                return ""
+            [String] $ExplorerPath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe")
+            # Iterate over this session's explorer.exe processes; skip any that isn't Windows' own
+            ForEach ($Explorer in @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $SessionId) -ErrorAction Stop)) {
+                If ([String]::IsNullOrEmpty([String]$Explorer.ExecutablePath) -eq $true -Or [String]::Equals([String]$Explorer.ExecutablePath,$ExplorerPath,[System.StringComparison]::OrdinalIgnoreCase) -eq $false) { continue }
+                $Owner = Invoke-CimMethod -InputObject $Explorer -MethodName GetOwnerSid -ErrorAction Stop
+                # Determine if the owner couldn't be read; then the desktop account is unknown
+                If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [Main]::TestSidFormat([String]$Owner.Sid) -eq $false) {
+                    return [String[]]@()
+                }
+                # Keep each owner once
+                If ($Sids -notcontains [String]$Owner.Sid) { $Sids.Add([String]$Owner.Sid) }
             }
-            # Explorer is running; get its owner
-            $Owner = Invoke-CimMethod -InputObject $Explorer[0] -MethodName GetOwnerSid -ErrorAction Stop
-            # Determine if the owner couldn't be read
-            If ($null -eq $Owner -Or [Int32]$Owner.ReturnValue -ne 0 -Or [String]$Owner.Sid -notmatch '^S-1-[0-9-]+$') {
-                # Owner couldn't be read; return an empty string
-                return ""
-            }
-            # Success; return the owner SID
-            return [String]$Owner.Sid
         } Catch {
-            # Failure; return an empty string
-            return ""
+            # Failure; the desktop account is unknown
+            return [String[]]@()
         }
+        # Return the owners
+        return $Sids.ToArray()
     }
     # METHODS: GetDownloadsDirectory static method
     static [String] GetDownloadsDirectory([String]$Sid) {
         # Try to find the account's profile folder; the SID was checked to hold only digits and hyphens, so it is safe in the filter
         Try {
             # Determine if the SID isn't well formed
-            If ($Sid -notmatch '^S-1-[0-9-]+$') {
+            If ([Main]::TestSidFormat($Sid) -eq $false) {
                 # SID isn't well formed; return an empty string
                 return ""
             }
@@ -286,7 +304,7 @@ Class OzoISO {
     # PROPERTIES: Lists
     [System.Collections.Generic.List[String]] $Messages = @()
     # METHODS: Constructor method
-    OzoISO($CustomISOLabel,$CustomISOBuildDir,$CustomISOMovePath,$CustomISOMountDir,$CustomISOOutputPath,$CustomWIMDir,$SourceIndex,$SourceISOPath) {
+    OzoISO($CustomISOLabel,$CustomISOBuildDir,$CustomISOMovePath,$CustomISOMountDir,$CustomISOOutputPath,$CustomWIMDir,$SourceIndex,$SourceISOPath,$OperatorSid) {
         # Set properties; mountvol.exe is called by its full path, because the script runs elevated
         $this.customISOLabel = $CustomISOLabel
         $this.mountVolExePath = (Join-Path -Path $Env:SystemRoot -ChildPath "System32\mountvol.exe")
@@ -299,9 +317,9 @@ Class OzoISO {
         ForEach ($ExistingPath in @($CustomISOMovePath,$CustomISOOutputPath)) {
             # Determine if the custom ISO already exists there
             If ((Test-Path -LiteralPath $ExistingPath) -eq $true) {
-                # Custom ISO exists; determine if it is in the Downloads folder and fails to unblock, since unblocking it again is harmless
-                If ($ExistingPath -eq $CustomISOMovePath -And $this.UnblockISO($ExistingPath,"which already exists from an earlier run","run {0}, or move or delete it and run this script again") -eq $false) {
-                    # Custom ISO failed to unblock; return without recording it as skipped, so the run exits with 1
+                # Custom ISO exists; determine if it is in the Downloads folder and that folder holds a link, or it fails to unblock, since unblocking it again is harmless; the elevated unblock must never follow a link the operator planted
+                If ($ExistingPath -eq $CustomISOMovePath -And ($this.TestDownloadsFolder($ExistingPath) -eq $false -Or $this.UnblockISO($ExistingPath,"which already exists from an earlier run","run {0}, or move or delete it and run this script again") -eq $false)) {
+                    # Custom ISO can't be unblocked safely, or failed to unblock; return without recording it as skipped, so the run exits with 1
                     return
                 }
                 # Custom ISO exists and any copy in Downloads is unblocked; record it as skipped and return, so a rerun isn't a failure
@@ -312,6 +330,11 @@ Class OzoISO {
         }
         # Set the staging folder: a fresh folder for administrators only, inside Mount, so it is on the lab's volume and moving the WIM and the ISO out of it is a rename; the operator can change Builds, so this script builds a copy and never writes, moves or deletes anything in Builds (D9)
         [String] $StagingDir = (Join-Path -Path $CustomISOMountDir -ChildPath ($CustomISOLabel + ".staging"))
+        # Determine if the Downloads folder or a folder above it is a link; refuse before building, since the ISO could never be saved there safely (PaulBlart F1)
+        If ($this.TestDownloadsFolder($CustomISOMovePath) -eq $false) {
+            # Link found; TestDownloadsFolder recorded it
+            return
+        }
         # Determine if ISO validates
         If ($this.ValidateISO($CustomISOBuildDir,$CustomISOMountDir,$OscdImgExePath,$SourceISOPath) -eq $true) {
             # ISO validates; try to build it, and release the source ISO and remove the staging folder in Finally, so a failure at any step never leaves a mount point, a mounted image or a staging copy
@@ -330,7 +353,7 @@ Class OzoISO {
                                 # Index exported; determine if the ISO is created
                                 If ($this.CreateISO($CustomISOLabel,$StagingDir,$CustomISOOutputPath,$OscdImgExePath) -eq $true) {
                                     # ISO created; determine if it moves to the Downloads folder
-                                    If ($this.MoveISO($CustomISOOutputPath,$CustomISOMovePath) -eq $true) {
+                                    If ($this.MoveISO($CustomISOOutputPath,$CustomISOMovePath,$OperatorSid) -eq $true) {
                                         # ISO moved; report success
                                         $this.Messages.Add("Success")
                                         $this.Succeeded = $true
@@ -781,35 +804,61 @@ Class OzoISO {
         return $Return
     }
     # METHODS: MoveISO method
-    Hidden [Boolean] MoveISO($CustomISOOutputPath,$CustomISOMovePath) {
-        # Control variable
-        [Boolean] $Return = $true
-        # Try to move the ISO to the Downloads folder
+    Hidden [Boolean] MoveISO($CustomISOOutputPath,$CustomISOMovePath,$OperatorSid) {
+        # Unblock the ISO and give it its final permissions while it is still in the lab's ISO folder, which only administrators can change, then move it; nothing is ever set by path after the move, because the operator can change Downloads and could put a link there (PaulBlart F1); each method records its own failure
+        If ($this.UnblockISO($CustomISOOutputPath,"before moving it to your Downloads folder","delete it and run this script again") -eq $false -Or $this.SecureISO($CustomISOOutputPath,$OperatorSid) -eq $false -Or $this.TestDownloadsFolder($CustomISOMovePath) -eq $false) {
+            return $false
+        }
+        # Try to move the ISO to the Downloads folder; the move fails rather than replace a file that appeared there, and a move on one volume keeps the permissions just set
         Try {
             Move-Item -LiteralPath $CustomISOOutputPath -Destination $CustomISOMovePath -ErrorAction Stop
-            # Success; a moved file keeps the lab's permissions, so make it inherit the Downloads folder's, which give its owner access, then unblock it and return the result, since each method records its own failure
-            $Return = ($this.InheritAccess($CustomISOMovePath) -eq $true -And $this.UnblockISO($CustomISOMovePath,"after moving it to your Downloads folder","run this script again to unblock it, or run {0}") -eq $true)
         } Catch {
             # Failure; record it
             $this.Messages.Add(("Failed to move the custom ISO from " + $CustomISOOutputPath + " to " + $CustomISOMovePath + " with error " + $_))
-            $Return = $false
-        }
-        # Return
-        return $Return
-    }
-    # METHODS: InheritAccess method
-    Hidden [Boolean] InheritAccess($Path) {
-        # Try to replace the file's permissions with those it inherits from its folder, as icacls /reset does: an empty, unprotected access list
-        Try {
-            $Security = New-Object -TypeName System.Security.AccessControl.FileSecurity
-            $Security.SetAccessRuleProtection($false,$false)
-            Set-Acl -LiteralPath $Path -AclObject $Security -ErrorAction Stop
-        } Catch {
-            # Failure; record it with the command to run
-            $this.Messages.Add(("Failed to give " + $Path + " the permissions of its folder with error " + $_ + "; run icacls """ + $Path + """ /reset in an Administrator session"))
             return $false
         }
         # Success; return true
+        return $true
+    }
+    # METHODS: SecureISO method
+    Hidden [Boolean] SecureISO($Path,$OperatorSid) {
+        # Try to give the ISO its own protected permissions: full control for the operator, Administrators and SYSTEM, and nothing inherited
+        Try {
+            $Security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+            $Security.SetAccessRuleProtection($true,$false)
+            # Iterate over the operator, Administrators and SYSTEM; give each full control
+            ForEach ($Sid in @(@($OperatorSid,"S-1-5-32-544","S-1-5-18") | Where-Object { [String]::IsNullOrEmpty($_) -eq $false } | Select-Object -Unique)) {
+                $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid),"FullControl","Allow"))
+            }
+            Set-Acl -LiteralPath $Path -AclObject $Security -ErrorAction Stop
+        } Catch {
+            # Failure; record it
+            $this.Messages.Add(("Failed to set the permissions of " + $Path + " with error " + $_ + "; delete it and run this script again"))
+            return $false
+        }
+        # Success; return true
+        return $true
+    }
+    # METHODS: TestDownloadsFolder method
+    Hidden [Boolean] TestDownloadsFolder($MovePath) {
+        # Return false, and record why, when the Downloads folder or any folder above it is a junction or symbolic link (a reparse point), read without following it; an elevated move or unblock through it could reach another folder
+        $Folder = [System.IO.Directory]::GetParent($MovePath)
+        Try {
+            # Iterate from the Downloads folder up to the root
+            While ($null -ne $Folder) {
+                # Determine if this folder exists and is a reparse point
+                If ([OzoISO]::TestEntry($Folder.FullName) -eq $true -And [OzoISO]::TestReparsePoint($Folder.FullName) -eq $true) {
+                    $this.Messages.Add(($Folder.FullName + " is a junction or symbolic link (a reparse point), so the ISO isn't saved in " + (Split-Path -Path $MovePath -Parent) + "; make it an ordinary folder and run this script again"))
+                    return $false
+                }
+                $Folder = $Folder.Parent
+            }
+        } Catch {
+            # Failure; record it
+            $this.Messages.Add(("Failed to check the Downloads folder " + (Split-Path -Path $MovePath -Parent) + " with error " + $_))
+            return $false
+        }
+        # No link; return true
         return $true
     }
     # METHODS: UnblockISO method

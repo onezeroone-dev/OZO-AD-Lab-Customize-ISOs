@@ -375,7 +375,7 @@ Describe "ozo-ad-lab-customize-isos" {
             Set-Content -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\ISO\OZO-AD-Lab-Client.iso") -Value "earlier run"
             & $script:ScriptUnderTest
             Get-LogText | Should -Match "OZO-AD-Lab-Client results: Skipped"
-            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly -ParameterFilter { "$LiteralPath$Path" -like "*\ozo-lab\ISO\*" }
+            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly -ParameterFilter { "$LiteralPath$Path" -like "*\ozo-lab\ISO\OZO-AD-Lab-Client.iso" }
         }
         It "regression: reports a failed unblock of a custom ISO found in Downloads instead of skipping it, with the exact Unblock-File command, and exits with 1" {
             # A path with a single quote and wildcard characters checks that the command quotes it correctly
@@ -742,15 +742,17 @@ Describe "ozo-ad-lab-customize-isos" {
             $OperatorProfile = Join-Path -Path $Root -ChildPath "Users\operator"
             $null = New-Item -ItemType Directory -Path (Join-Path -Path $OperatorProfile -ChildPath "Downloads") -Force
             $OperatorSid = "S-1-5-21-1111111111-2222222222-3333333333-1001"
-            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe" } }
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } }
             Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { [PSCustomObject]@{ ReturnValue = 0; Sid = $OperatorSid } }
             Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_UserProfile" } -MockWith { [PSCustomObject]@{ LocalPath = $OperatorProfile } }
             & $script:ScriptUnderTest
             ForEach ($Name in @("OZO-AD-Lab-Client.iso", "OZO-AD-Lab-Server.iso")) {
                 $Expected = Join-Path -Path $OperatorProfile -ChildPath ("Downloads\" + $Name)
                 Should -Invoke -CommandName Move-Item -Times 1 -Exactly -ParameterFilter { $Destination -eq $Expected }
-                # The moved ISO takes the operator's Downloads permissions instead of keeping the lab's
-                Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $Expected -and $AclObject.AreAccessRulesProtected -eq $false -and @($AclObject.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count -eq 0 }
+                # The ISO gets its final, protected permissions for the operator in the lab's ISO folder, and none after the move (PaulBlart F1)
+                $InLab = Join-Path -Path $Root -ChildPath ("ozo-lab\ISO\" + $Name)
+                Should -Invoke -CommandName Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $InLab -and $AclObject.AreAccessRulesProtected -eq $true -and ((@($AclObject.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value + ":" + $_.FileSystemRights }) | Sort-Object) -join ",") -eq ((@(($OperatorSid + ":FullControl"), "S-1-5-18:FullControl", "S-1-5-32-544:FullControl") | Sort-Object) -join ",") }
+                Should -Invoke -CommandName Set-Acl -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $Expected }
             }
             Should -Invoke -CommandName Get-CimInstance -Times 1 -Exactly -ParameterFilter { $ClassName -eq "Win32_UserProfile" -and $Filter -eq ("SID='" + $OperatorSid + "'") }
             Get-LogText | Should -Match ([Regex]::Escape("Saving the ISOs in " + (Join-Path -Path $OperatorProfile -ChildPath "Downloads")))
@@ -760,7 +762,7 @@ Describe "ozo-ad-lab-customize-isos" {
             $OperatorProfile = Join-Path -Path $Root -ChildPath "Users\operator"
             $null = New-Item -ItemType Directory -Path (Join-Path -Path $OperatorProfile -ChildPath "Downloads") -Force
             Set-Content -LiteralPath (Join-Path -Path $OperatorProfile -ChildPath "Downloads\OZO-AD-Lab-Client.iso") -Value "earlier run"
-            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe" } }
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } }
             Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { [PSCustomObject]@{ ReturnValue = 0; Sid = "S-1-5-21-1111111111-2222222222-3333333333-1001" } }
             Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_UserProfile" } -MockWith { [PSCustomObject]@{ LocalPath = $OperatorProfile } }
             & $script:ScriptUnderTest
@@ -768,7 +770,7 @@ Describe "ozo-ad-lab-customize-isos" {
         }
         It "warns, and uses the running account's Downloads folder, when the operator's can't be found" {
             $Root = New-TestHost
-            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe" } }
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = (Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe") } }
             Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { [PSCustomObject]@{ ReturnValue = 0; Sid = "S-1-5-21-1111111111-2222222222-3333333333-1001" } }
             & $script:ScriptUnderTest
             @($global:OZOTestLog | Where-Object { $_.Level -eq "Warning" -and $_.Message -like "Unable to find the Downloads folder of *" }).Count | Should -Be 1
@@ -800,8 +802,243 @@ Describe "ozo-ad-lab-customize-isos" {
         }
     }
 
+    Describe "ISO permissions and links (PaulBlart F1)" {
+        BeforeAll {
+            # Get-OZOTestFileSddl function; reads a file's real access list through .NET, so no mock is involved
+            $null = New-Item -Path "Function:\global:Get-OZOTestFileSddl" -Force -Value {
+                Param ([String]$Path)
+                $Info = New-Object -TypeName System.IO.FileInfo -ArgumentList $Path
+                If ($null -ne $Info.GetType().GetMethod("GetAccessControl", [Type[]]@())) { $Acl = $Info.GetAccessControl() } Else { $Acl = ("System.IO.FileSystemAclExtensions" -as [Type])::GetAccessControl($Info) }
+                $Acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+            }
+            # Set-OZOTestFileAcl function; sets a file's real access list through .NET, as Set-Acl would, following hard links as the file system does
+            $null = New-Item -Path "Function:\global:Set-OZOTestFileAcl" -Force -Value {
+                Param ([String]$Path, $Security)
+                $Info = New-Object -TypeName System.IO.FileInfo -ArgumentList $Path
+                $FileSecurity = New-Object -TypeName System.Security.AccessControl.FileSecurity
+                $FileSecurity.SetSecurityDescriptorSddlForm($Security.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access), [System.Security.AccessControl.AccessControlSections]::Access)
+                If ($null -ne $Info.GetType().GetMethod("SetAccessControl", [Type[]]@([System.Security.AccessControl.FileSecurity]))) { $Info.SetAccessControl($FileSecurity) } Else { ("System.IO.FileSystemAclExtensions" -as [Type])::SetAccessControl($Info, $FileSecurity) }
+            }
+            # New-Victim function; creates a file outside Downloads with a protected access list, standing in for a file the operator mustn't be able to loosen
+            Function New-Victim {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper; it writes under the Pester TestDrive only.')]
+                [CmdletBinding()]
+                Param ([String]$Root)
+                $Folder = Join-Path -Path $Root -ChildPath "Victim"
+                $null = New-Item -ItemType Directory -Path $Folder -Force
+                $Path = Join-Path -Path $Folder -ChildPath "victim.txt"
+                [System.IO.File]::WriteAllText($Path, "victim")
+                $Security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+                $Security.SetAccessRuleProtection($true, $false)
+                $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent().User), "FullControl", "Allow"))
+                Set-OZOTestFileAcl -Path $Path -Security $Security
+                return $Path
+            }
+            # Fake oscdimg that writes the output ISO, so its real permissions can be set
+            $script:OscdimgWrites = { If ("$ArgumentList" -match '"([^"]+)"$') { [System.IO.File]::WriteAllText($Matches[1], "iso") }; [PSCustomObject]@{ ExitCode = 0 } }
+        }
+        AfterAll {
+            Remove-Item -Path "Function:\global:Get-OZOTestFileSddl", "Function:\global:Set-OZOTestFileAcl" -ErrorAction SilentlyContinue
+        }
+        It "regression: never changes the permissions of a file that a hard link planted at the destination after the move leads to" {
+            $Root = New-TestHost
+            $global:OZOTestVictim = New-Victim -Root $Root
+            $Before = Get-OZOTestFileSddl -Path $global:OZOTestVictim
+            Mock -CommandName Start-Process -ParameterFilter { $FilePath -like "*\oscdimg.exe" } -MockWith $script:OscdimgWrites
+            Mock -CommandName Set-Acl -MockWith { Set-OZOTestFileAcl -Path ([String]$LiteralPath) -Security $AclObject }
+            # The move works, then the operator swaps the moved ISO for a hard link to the victim
+            Mock -CommandName Move-Item -ParameterFilter { "$Destination" -like "*\Downloads\*" } -MockWith {
+                [System.IO.File]::Move([String]$LiteralPath, [String]$Destination)
+                [System.IO.File]::Delete([String]$Destination)
+                $null = New-Item -ItemType HardLink -Path ([String]$Destination) -Value $global:OZOTestVictim
+            }
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Success"
+            Get-OZOTestFileSddl -Path $global:OZOTestVictim | Should -Be $Before
+            [System.IO.File]::ReadAllText($global:OZOTestVictim) | Should -Be "victim"
+            Remove-Variable -Name OZOTestVictim -Scope Global
+        }
+        It "regression: refuses a Downloads folder that is <Case>, builds and moves nothing, and exits with 1" -ForEach @(
+            @{ Case = "a junction"; Link = "Users\tester\Downloads" }
+            @{ Case = "below a junction"; Link = "Users\tester" }
+        ) {
+            $Root = New-TestHost
+            $LinkPath = Join-Path -Path $Root -ChildPath $Link
+            $Elsewhere = Join-Path -Path $Root -ChildPath "Elsewhere"
+            [System.IO.Directory]::Move($LinkPath, $Elsewhere)
+            $null = New-Item -ItemType Junction -Path $LinkPath -Value $Elsewhere
+            $Snapshot = @(Get-ChildItem -LiteralPath $Elsewhere -Recurse -Force | ForEach-Object { $_.FullName }) -join ","
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: " + $LinkPath + " is a junction or symbolic link (a reparse point), so the ISO isn't saved in " + (Join-Path -Path $Root -ChildPath "Users\tester\Downloads")))
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly -ParameterFilter { $FilePath -like "*\oscdimg.exe" }
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
+            Should -Invoke -CommandName Move-Item -Times 0 -Exactly
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly
+            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly
+            (@(Get-ChildItem -LiteralPath $Elsewhere -Recurse -Force | ForEach-Object { $_.FullName }) -join ",") | Should -Be $Snapshot
+            $global:LASTEXITCODE | Should -Be 1
+            [System.IO.Directory]::Delete($LinkPath)
+        }
+        It "regression: doesn't unblock an existing ISO through a Downloads junction, and exits with 1 instead of skipping" {
+            $Root = New-TestHost
+            $Downloads = Join-Path -Path $Root -ChildPath "Users\tester\Downloads"
+            $Elsewhere = Join-Path -Path $Root -ChildPath "Elsewhere"
+            [System.IO.Directory]::Move($Downloads, $Elsewhere)
+            Set-Content -LiteralPath (Join-Path -Path $Elsewhere -ChildPath "OZO-AD-Lab-Client.iso") -Value "earlier run"
+            $null = New-Item -ItemType Junction -Path $Downloads -Value $Elsewhere
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Not -Match "OZO-AD-Lab-Client results: Skipped"
+            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
+            [System.IO.Directory]::Delete($Downloads)
+        }
+        It "checks Downloads again just before the move, and doesn't move into a junction that appeared during the build" {
+            $Root = New-TestHost
+            $global:OZOTestDownloads = Join-Path -Path $Root -ChildPath "Users\tester\Downloads"
+            $global:OZOTestElsewhere = Join-Path -Path $Root -ChildPath "Elsewhere"
+            # The junction appears while the ISO's permissions are set, after the first check
+            Mock -CommandName Set-Acl -MockWith {
+                If ((Test-Path -LiteralPath $global:OZOTestElsewhere) -eq $false) {
+                    [System.IO.Directory]::Move($global:OZOTestDownloads, $global:OZOTestElsewhere)
+                    $null = New-Item -ItemType Junction -Path $global:OZOTestDownloads -Value $global:OZOTestElsewhere
+                }
+            }
+            & $script:ScriptUnderTest
+            # The client ISO was built and then not moved; the server ISO is refused before it is built
+            Should -Invoke -CommandName Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -like "*\oscdimg.exe" }
+            Should -Invoke -CommandName Move-Item -Times 0 -Exactly -ParameterFilter { "$Destination" -like "*\Downloads\*" }
+            Get-LogText | Should -Match "is a junction or symbolic link"
+            [System.IO.Directory]::Delete($global:OZOTestDownloads)
+            Remove-Variable -Name OZOTestDownloads, OZOTestElsewhere -Scope Global
+        }
+    }
+
+    Describe "Desktop account (PaulBlart F3)" {
+        BeforeEach {
+            # Set in BeforeEach, which shares the test's scope, so the mocks see them
+            $ExplorerPath = Join-Path -Path $Env:SystemRoot -ChildPath "explorer.exe"
+            $OtherA = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+            $OtherB = "S-1-5-21-1111111111-2222222222-3333333333-1002"
+            # The mocks read them through dynamic scope, which the analyzer can't see
+            $null = $ExplorerPath, $OtherA, $OtherB
+            # Each fake explorer.exe carries its owner; GetOwnerSid returns it
+            Mock -CommandName Invoke-CimMethod -RemoveParameterType InputObject -MockWith { [PSCustomObject]@{ ReturnValue = 0; Sid = $InputObject.OwnerSid } }
+        }
+        It "regression: refuses to build when File Explorer runs as two accounts in the session, naming both, and exits with 1" {
+            $null = New-TestHost
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith {
+                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $OtherA }
+                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $OtherB }
+            }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            $Errors = @($global:OZOTestLog | Where-Object { $_.Level -eq "Error" })
+            $Errors.Count | Should -Be 1
+            $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherA + ") and "))
+            $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherB + ")), so the script can't tell which account the ISOs are for"))
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "uses the one account when several File Explorer processes belong to it" {
+            $Root = New-TestHost
+            $OperatorProfile = Join-Path -Path $Root -ChildPath "Users\operator"
+            $null = New-Item -ItemType Directory -Path (Join-Path -Path $OperatorProfile -ChildPath "Downloads") -Force
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith {
+                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $OtherA }
+                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath.ToUpperInvariant(); OwnerSid = $OtherA }
+            }
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_UserProfile" } -MockWith { [PSCustomObject]@{ LocalPath = $OperatorProfile } }
+            & $script:ScriptUnderTest
+            Should -Invoke -CommandName Move-Item -Times 1 -Exactly -ParameterFilter { $Destination -eq (Join-Path -Path $OperatorProfile -ChildPath "Downloads\OZO-AD-Lab-Client.iso") }
+        }
+        It "regression: ignores an explorer.exe that isn't <Case>" -ForEach @(
+            @{ Case = "Windows' own"; Path = "C:\Users\Public\explorer.exe" }
+            @{ Case = "reporting its path"; Path = $null }
+        ) {
+            $Root = New-TestHost
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $Path; OwnerSid = $OtherA } }
+            & $script:ScriptUnderTest
+            Should -Invoke -CommandName Invoke-CimMethod -Times 0 -Exactly
+            Should -Invoke -CommandName Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_UserProfile" }
+            Should -Invoke -CommandName Move-Item -Times 1 -Exactly -ParameterFilter { $Destination -eq (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") }
+        }
+        It "regression: treats an owner that isn't a well-formed SID as unknown, and never puts it in a CIM filter" {
+            $Root = New-TestHost
+            Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith { [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = "S-1-5-21-1' OR SID LIKE '%" } }
+            & $script:ScriptUnderTest
+            Should -Invoke -CommandName Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq "Win32_UserProfile" }
+            Should -Invoke -CommandName Move-Item -Times 1 -Exactly -ParameterFilter { $Destination -eq (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") }
+        }
+    }
+
+    Describe "Write rights in the lab folder warning" {
+        It "regression: counts an Allow entry with only access mask bit <Bit> (<Name>) as writing: <Writes>" -ForEach @(
+            @{ Bit = "0x2"; Name = "WriteData"; Writes = $true }
+            @{ Bit = "0x4"; Name = "AppendData"; Writes = $true }
+            @{ Bit = "0x10"; Name = "WriteExtendedAttributes"; Writes = $true }
+            @{ Bit = "0x40"; Name = "DeleteSubdirectoriesAndFiles"; Writes = $true }
+            @{ Bit = "0x100"; Name = "WriteAttributes"; Writes = $true }
+            @{ Bit = "0x10000"; Name = "Delete"; Writes = $true }
+            @{ Bit = "0x40000"; Name = "ChangePermissions"; Writes = $true }
+            @{ Bit = "0x80000"; Name = "TakeOwnership"; Writes = $true }
+            @{ Bit = "0x10000000"; Name = "GENERIC_ALL"; Writes = $true }
+            @{ Bit = "0x40000000"; Name = "GENERIC_WRITE"; Writes = $true }
+            @{ Bit = "0x1"; Name = "ReadData"; Writes = $false }
+            @{ Bit = "0x8"; Name = "ReadExtendedAttributes"; Writes = $false }
+            @{ Bit = "0x20"; Name = "ExecuteFile"; Writes = $false }
+            @{ Bit = "0x80"; Name = "ReadAttributes"; Writes = $false }
+            @{ Bit = "0x20000"; Name = "ReadPermissions"; Writes = $false }
+            @{ Bit = "0x100000"; Name = "Synchronize"; Writes = $false }
+            @{ Bit = "0x20000000"; Name = "GENERIC_EXECUTE"; Writes = $false }
+            @{ Bit = "0x80000000"; Name = "GENERIC_READ"; Writes = $false }
+        ) {
+            # Check the comment's list against the mask, one bit at a time, for an account that isn't trusted (BUILTIN\Users)
+            $Lab = Join-Path -Path $TestDrive -ChildPath ("lab-" + [Guid]::NewGuid().Guid.Substring(0, 8))
+            $null = New-Item -ItemType Directory -Path $Lab
+            $global:OZOTestMaskSddl = "D:P(A;;" + $Bit + ";;;BU)"
+            Mock -CommandName Get-Acl -ParameterFilter { "$LiteralPath" -eq $Lab } -MockWith {
+                $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+                $Security.SetSecurityDescriptorSddlForm($global:OZOTestMaskSddl, [System.Security.AccessControl.AccessControlSections]::Access)
+                $Security
+            }
+            $Writers = & {
+                . $script:ScriptUnderTest
+                [Main]::GetOtherWriters($Lab, "S-1-5-21-1111111111-2222222222-3333333333-1001")
+            }
+            Remove-Variable -Name OZOTestMaskSddl -Scope Global
+            # Determine if the bit grants write
+            If ($Writes -eq $true) {
+                @($Writers) | Should -Be @("BUILTIN\Users")
+            } Else {
+                @($Writers).Count | Should -Be 0
+            }
+        }
+        It "ignores <Case>" -ForEach @(
+            @{ Case = "a Deny entry with write rights"; Sddl = "D:P(D;;FA;;;BU)" }
+            @{ Case = "Administrators, SYSTEM, CREATOR OWNER, OWNER RIGHTS and the operator"; Sddl = "D:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;CO)(A;;FA;;;S-1-3-4)(A;;FA;;;S-1-5-21-1111111111-2222222222-3333333333-1001)" }
+        ) {
+            $Lab = Join-Path -Path $TestDrive -ChildPath ("lab-" + [Guid]::NewGuid().Guid.Substring(0, 8))
+            $null = New-Item -ItemType Directory -Path $Lab
+            $global:OZOTestMaskSddl = $Sddl
+            Mock -CommandName Get-Acl -ParameterFilter { "$LiteralPath" -eq $Lab } -MockWith {
+                $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+                $Security.SetSecurityDescriptorSddlForm($global:OZOTestMaskSddl, [System.Security.AccessControl.AccessControlSections]::Access)
+                $Security
+            }
+            $Writers = & {
+                . $script:ScriptUnderTest
+                [Main]::GetOtherWriters($Lab, "S-1-5-21-1111111111-2222222222-3333333333-1001")
+            }
+            Remove-Variable -Name OZOTestMaskSddl -Scope Global
+            @($Writers).Count | Should -Be 0
+        }
+    }
+
     Describe "Failure paths" {
-        It "reports a failed move of the custom ISO to Downloads, doesn't try to unblock it, doesn't report Success and exits with 1" {
+        It "reports a failed move of the custom ISO to Downloads, never unblocks anything in Downloads, doesn't report Success and exits with 1" {
             $null = New-TestHost
             Mock -CommandName Move-Item -MockWith { Write-Error -Message "Injected failure" } -ParameterFilter { "$Destination" -like "*\Downloads\*" }
             $global:LASTEXITCODE = -1
@@ -809,25 +1046,33 @@ Describe "ozo-ad-lab-customize-isos" {
             Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to move the custom ISO from .* with error .*Injected failure"
             Get-LogText | Should -Match "OZO-AD-Lab-Server results: Failed to move the custom ISO from .* with error .*Injected failure"
             Get-LogText | Should -Not -Match "results: Success"
-            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly
+            # The new ISO was unblocked in the lab's ISO folder before the move, never in Downloads
+            Should -Invoke -CommandName Unblock-File -Times 0 -Exactly -ParameterFilter { "$LiteralPath" -like "*\Downloads\*" }
             # oscdimg ran, so only the last step failed
             Should -Invoke -CommandName Start-Process -Times 2 -Exactly -ParameterFilter { $FilePath -like "*\oscdimg.exe" }
             $global:LASTEXITCODE | Should -Be 1
         }
-        It "regression: reports a failed Unblock-File after the move as an unblock failure, not a failed move, and exits with 1" {
+        It "reports a failed Unblock-File of the new ISO before the move, with the remedy, doesn't move it and exits with 1" {
             $Root = New-TestHost
             Mock -CommandName Unblock-File -MockWith { Write-Error -Message "Injected unblock failure" }
             $global:LASTEXITCODE = -1
             & $script:ScriptUnderTest
             ForEach ($Label in @("OZO-AD-Lab-Client", "OZO-AD-Lab-Server")) {
-                $Moved = Join-Path -Path $Root -ChildPath ("Users\tester\Downloads\" + $Label + ".iso")
-                Get-LogText | Should -Match ([Regex]::Escape($Label + " results: Failed to unblock " + $Moved + ", after moving it to your Downloads folder, with error ") + ".*Injected unblock failure" + [Regex]::Escape("; run this script again to unblock it, or run Unblock-File -LiteralPath '" + $Moved + "'"))
+                $InLab = Join-Path -Path $Root -ChildPath ("ozo-lab\ISO\" + $Label + ".iso")
+                Get-LogText | Should -Match ([Regex]::Escape($Label + " results: Failed to unblock " + $InLab + ", before moving it to your Downloads folder, with error ") + ".*Injected unblock failure" + [Regex]::Escape("; delete it and run this script again"))
             }
-            Get-LogText | Should -Not -Match "Failed to move"
             Get-LogText | Should -Not -Match "results: Success"
-            # The move to Downloads ran for both ISOs, and the unblock was tried on the moved file
-            Should -Invoke -CommandName Move-Item -Times 2 -Exactly -ParameterFilter { "$Destination" -like "*\Downloads\*" }
-            Should -Invoke -CommandName Unblock-File -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Client.iso") }
+            Should -Invoke -CommandName Move-Item -Times 0 -Exactly -ParameterFilter { "$Destination" -like "*\Downloads\*" }
+            Should -Invoke -CommandName Set-Acl -Times 0 -Exactly
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "reports a failure to set the new ISO's permissions, doesn't move it and exits with 1" {
+            $null = New-TestHost
+            Mock -CommandName Set-Acl -MockWith { Write-Error -Message "Injected ACL failure" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to set the permissions of .* with error .*Injected ACL failure; delete it and run this script again"
+            Should -Invoke -CommandName Move-Item -Times 0 -Exactly -ParameterFilter { "$Destination" -like "*\Downloads\*" }
             $global:LASTEXITCODE | Should -Be 1
         }
         It "exports nothing and exits with 1 when the install WIM can't be moved to the WIM folder" {

@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (PaulBlart F1, F3; D11)
+
+- Agents: Pshelly
+- ISO gets its protected ACL in `ISO\` before the move; no by-path ACL/unblock after it; Downloads reparse-point refusal. Desktop account: only `%SystemRoot%\explorer.exe`, refuse on several accounts. GetOtherWriters mask now tested bit by bit.
+- 97/97 on 7 and 5.1; 11 new tests fail on the old script. Not pushed.
+
 ## 2026-12-07 (D9 built, worktree `operator-access`)
 
 - Agents: Pshelly
