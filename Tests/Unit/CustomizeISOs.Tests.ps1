@@ -810,7 +810,10 @@ Describe "ozo-ad-lab-customize-isos" {
             & $script:ScriptUnderTest
             $Warning = @($global:OZOTestLog | Where-Object { $_.Level -eq "Warning" })
             $Warning.Count | Should -Be 1
-            $Warning[0].Message | Should -Match ([Regex]::Escape($Lab + " can be changed by NT AUTHORITY\Authenticated Users, not only by administrators"))
+            # The expected name comes from .NET, so the test is locale-safe
+            $AuthenticatedUsers = (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList "S-1-5-11").Translate([System.Security.Principal.NTAccount]).Value
+            $AuthenticatedUsers | Should -Not -Be "S-1-5-11"
+            $Warning[0].Message | Should -Match ([Regex]::Escape($Lab + " can be changed by " + $AuthenticatedUsers + ", not only by administrators"))
             $Warning[0].Message | Should -Not -Match "BUILTIN"
             Get-LogText | Should -Match "OZO-AD-Lab-Client results: Success"
             $global:LASTEXITCODE | Should -Be 0
@@ -948,16 +951,25 @@ Describe "ozo-ad-lab-customize-isos" {
         }
         It "regression: refuses to build when File Explorer runs as two accounts in the session, naming both, and exits with 1" {
             $null = New-TestHost
+            # SIDs that translate on any Windows machine, so the account names are really checked; the expected names come from .NET, so the test is locale-safe
+            $SidA = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $SidB = "S-1-5-18"
+            $NameA = (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $SidA).Translate([System.Security.Principal.NTAccount]).Value
+            $NameB = (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $SidB).Translate([System.Security.Principal.NTAccount]).Value
+            # Prove each name is a real translation, not the SID the script falls back to
+            $NameA | Should -Not -BeNullOrEmpty
+            $NameB | Should -Not -BeNullOrEmpty
+            $NameA | Should -Not -Be $SidA
+            $NameB | Should -Not -Be $SidB
             Mock -CommandName Get-CimInstance -ParameterFilter { $ClassName -eq "Win32_Process" } -MockWith {
-                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $OtherA }
-                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $OtherB }
+                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $SidA }
+                [PSCustomObject]@{ Name = "explorer.exe"; ExecutablePath = $ExplorerPath; OwnerSid = $SidB }
             }
             $global:LASTEXITCODE = -1
             & $script:ScriptUnderTest
             $Errors = @($global:OZOTestLog | Where-Object { $_.Level -eq "Error" })
             $Errors.Count | Should -Be 1
-            $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherA + ") and "))
-            $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherB + "). The script can't tell which account the ISOs are for"))
+            $Errors[0].Message | Should -Match ([Regex]::Escape(": " + $NameA + " (" + $SidA + ") and " + $NameB + " (" + $SidB + "). The script can't tell which account the ISOs are for"))
             Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly
             $global:LASTEXITCODE | Should -Be 1

@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (two-accounts test pinned; green and sound)
+
+- Agents: consultant, Pshelly, Contesta
+- Contesta: 98/98 but the two-accounts test used untranslatable SIDs (I1 SID-for-name, I2 no translation survived; an old gap). Pshelly switched to translatable SIDs with locale-safe expected names. Rerun: green and sound; I1-I7 and W1 killed.
+
 ## 2026-12-08 (docs pass, D22 comments)
 
 - Agents: consultant, Commela, Contesta

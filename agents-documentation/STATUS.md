@@ -44,9 +44,12 @@ None.
    changed with it; every reparse-point check is commented as load-bearing
    (Implement-Prerequisites D22: the operator can turn a build folder into
    a junction, and these checks are what refuse it). 98/98 on 7 and 5.1.
-   **Contesta's official rerun was running at handoff:** if her verdict
-   isn't in LOG.md, rerun her, including that the `:89` assertions still
-   pin both accounts' names and SIDs.
+   Pshelly then made the two-accounts test use translatable SIDs and pin
+   the names (locale-safe). **Contesta 2026-12-08: green and sound, 98/98
+   on 7 and 5.1, PSSA 0.** Optional (Pshelly, low): a fixed well-known SID
+   instead of the current user's at `Tests\Unit\CustomizeISOs.Tests.ps1:955`
+   (a domain SID may not translate offline); `$PesterBoundParameters` at
+   `:964`.
 3. **Optional (PaulBlart):** a test that a hidden child reparse point in
    `Builds\<X>` is refused (the walk uses `-Force`, `:587`, so it should be).
 4. **Elevated Live set** (`Invoke-Pester -Path .\Tests\Live -Output Detailed`):
