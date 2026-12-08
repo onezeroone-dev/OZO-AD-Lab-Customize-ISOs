@@ -21,28 +21,25 @@ ISOs, which failed: `ERROR: Failure getting file information for file
 denied` (same for Server), exit code 1. The code runs oscdimg only after
 mount, copy, release, WIM move and export succeed (`OzoISO`, about
 `:195-230`), so D8's elevated mountvol path **probably worked** (Inferred
-from the flow; nothing printed for those steps). The access error is most
-likely the hand-fill `icacls` commands, not this script:
-OZO-Lab-Implement-Prerequisites KNOWLEDGE.md, "Build test with a
-hand-filled lab folder" (Hypothesis).
+from the flow; nothing printed for those steps). The access error came
+from the hand-fill `icacls` commands, not this script (empty DACL;
+**Verified**): OZO-Lab-Implement-Prerequisites KNOWLEDGE.md, "Build test
+with a hand-filled lab folder".
 
 **Tests:** 50/50 on 7 and 5.1, PSSA 0 (Pshelly, 2026-12-07). Contesta
 hasn't audited D8's 11 tests yet. Commands in [KNOWLEDGE.md](KNOWLEDGE.md).
 
 ## Blocker
 
-D9 is waiting on the human's choice: staging, or lock `Builds` during the
-build (global OVERVIEW.md, "Operator access to the lab folder", item 1).
+None. D9 is decided: staging (the human, 2026-12-07).
 
 ## Next steps
 
-1. **After the folder is repaired** (Implement-Prerequisites STATUS step 1),
-   check that the failed run left nothing behind (elevated): `Mount` empty,
-   no image attached (`Get-DiskImage <iso> | Select Attached`), and
-   `Builds\<X>` and `WIM\<edition>` contents. Today's code leaves the
-   copied ISO contents and `install.wim` there after an oscdimg failure;
-   note what a rerun does with them before rerunning.
-2. **Pshelly builds D9** once item 1 is settled: no elevated writes in
+1. **Rerun after the folder is re-created** (Implement-Prerequisites STATUS
+   step 1), with today's code: the first real test of D8's mountvol path.
+   Before removing the old folder, check that the failed run left no image
+   attached and `Mount` empty.
+2. **Pshelly builds D9** after that run: no elevated writes in
    `Builds`; reparse checks; staging (or the human's alternative); the
    legacy-folder warning; the ISOs to the operator's Downloads (desktop
    SID's profile). Tests that fail on the old code. Also from PaulBlart,
@@ -64,7 +61,6 @@ build (global OVERVIEW.md, "Operator access to the lab folder", item 1).
 
 ## Open questions
 
-- D9 item 1: staging or lock-during-build (above).
 - Dinny's no-prompt boot (`efisys_noprompt.bin`) isn't scheduled; it would
   ship with Create-VMs booting from the hard disk first. Raise it after the
   rebuild if wanted.
