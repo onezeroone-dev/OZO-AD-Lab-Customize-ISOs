@@ -261,6 +261,8 @@ Describe "ozo-ad-lab-customize-isos" {
             & $script:ScriptUnderTest
             Should -Invoke -CommandName Move-Item -Times 1 -Exactly -ParameterFilter { $Destination -eq (Join-Path -Path $Root -ChildPath "Users\tester\Downloads\OZO-AD-Lab-Server.iso") }
             Get-LogText | Should -Match "OZO-AD-Lab-Client results: Success"
+            # Without -Force, so the move fails rather than replace a file that appeared in Downloads (PaulBlart F1)
+            Should -Invoke -CommandName Move-Item -Times 2 -Exactly -ParameterFilter { "$Destination" -like "*\Downloads\*" -and -not $Force }
         }
         It "regression: reports a nonzero oscdimg exit code and doesn't move the ISO" {
             $null = New-TestHost
@@ -686,6 +688,24 @@ Describe "ozo-ad-lab-customize-isos" {
             Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
             @(Get-ChildItem -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\Mount") -Force).Count | Should -Be 0
             Test-Path -LiteralPath $Target | Should -BeTrue
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "regression: refuses a staging folder that isn't admin-only after it was created, mounts nothing, removes it and exits with 1" {
+            $Root = New-TestHost
+            # The staging folder reads back with an extra entry, as if another account changed it first
+            Mock -CommandName Get-Acl -ParameterFilter { "$LiteralPath" -like "*.staging" } -MockWith {
+                $Security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+                $Security.SetAccessRuleProtection($true, $false)
+                ForEach ($Sid in @("S-1-5-32-544", "S-1-5-18", "S-1-5-11")) { $Security.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $Sid), "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")) }
+                $Security
+            }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to create the staging folder .* with error it isn't restricted to administrators"
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly -ParameterFilter { $FilePath -like "*\Robocopy.exe" }
+            Test-Path -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\Mount\OZO-AD-Lab-Client.staging") | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\Mount\OZO-AD-Lab-Server.staging") | Should -BeFalse
             $global:LASTEXITCODE | Should -Be 1
         }
         It "fails, removes the staging folder and mounts nothing when robocopy exits with 8 or more" {

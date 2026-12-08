@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (Contesta's audit gaps)
+
+- Agents: Pshelly
+- Tests only: a staging folder that reads back not admin-only is refused (nothing mounted, staging removed, exit 1); the move to Downloads is asserted without `-Force`. Each kills its mutant. 98/98 on 7 and 5.1.
+
 ## 2026-12-07 (PaulBlart F1, F3; D11)
 
 - Agents: Pshelly
