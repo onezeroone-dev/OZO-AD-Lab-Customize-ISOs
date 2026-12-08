@@ -61,6 +61,4 @@ None. D9 is decided: staging (the human, 2026-12-07).
 
 ## Open questions
 
-- Dinny's no-prompt boot (`efisys_noprompt.bin`) isn't scheduled; it would
-  ship with Create-VMs booting from the hard disk first. Raise it after the
-  rebuild if wanted.
+- None. (Dinny's no-prompt boot was declined, D10.)
