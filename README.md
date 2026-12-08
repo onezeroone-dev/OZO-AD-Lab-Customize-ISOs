@@ -83,11 +83,15 @@ This command shows which ISOs the script would build, without building anything.
 For each ISO, client first and then server, the script:
 
 1. checks that `oscdimg.exe`, the evaluation ISO, the build folder (`Builds\Client` or `Builds\Server` in the lab folder) and the lab's `Mount` folder exist, and that the custom ISO doesn't exist yet, in your *Downloads* folder or in the lab's `ISO` folder;
-2. mounts the evaluation ISO without a drive letter, at a folder in `Mount` named after it (for example `C:\ozo-lab\Mount\microsoft-windows-client-evaluation`), and copies its contents into the build folder, beside the lab's answer file (`Autounattend.xml`) and the `OZO AD Lab` folder of build scripts;
-3. removes that mount point and its folder, and dismounts the evaluation ISO;
-4. keeps only the Windows edition that the lab uses: index 1 of the client evaluation ISO and index 2 of the server evaluation ISO;
-5. creates the custom ISO with `oscdimg.exe`, in the lab's `ISO` folder;
-6. moves the custom ISO to your *Downloads* folder and unblocks it.
+2. copies the build folder, with the lab's answer file (`Autounattend.xml`) and the `OZO AD Lab` folder of build scripts, into a new staging folder that only administrators can change (`Mount\OZO-AD-Lab-Client.staging`), with `robocopy`, without following junctions or symbolic links; it never writes, moves or deletes anything in the build folder, which the operator can edit without elevating;
+3. mounts the evaluation ISO without a drive letter, at a folder in `Mount` named after it (for example `C:\ozo-lab\Mount\microsoft-windows-client-evaluation`), and copies its contents into the staging folder; on a name clash, the ISO's file wins;
+4. removes that mount point and its folder, and dismounts the evaluation ISO;
+5. keeps only the Windows edition that the lab uses: index 1 of the client evaluation ISO and index 2 of the server evaluation ISO;
+6. creates the custom ISO with `oscdimg.exe`, in the lab's `ISO` folder;
+7. moves the custom ISO to the *Downloads* folder of the account signed in to the desktop (which may not be the elevated account running the script), gives it that folder's permissions and unblocks it;
+8. removes the staging folder, also after a failure.
+
+The staging folder is in `Mount`, so it's on the same drive as the lab and moving the WIM and the ISO out of it is quick. It needs no more space than earlier versions, which copied the evaluation ISO into the build folder and left it there. The script refuses a build folder that holds a junction or symbolic link, and checks the staging copy again. A staging folder left by an interrupted run is removed first. If accounts other than administrators and the operator can change the lab folder, as they can an older `C:\ozo-ad-lab`, the script warns, but still builds.
 
 If the custom ISO already exists, the script skips it and says so. A custom ISO already in your *Downloads* folder is unblocked first; if that fails, the script reports the failure instead of skipping it. If any other check fails, that ISO isn't built, and the script says why. If a step fails, the script stops building that ISO and says which step failed. The mount point is always removed and the evaluation ISO always dismounted, even after a failure.
 

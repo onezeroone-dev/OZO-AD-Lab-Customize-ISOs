@@ -88,3 +88,49 @@ Describe "Live: mounting an ISO at a folder" {
         [OzoISO]::TestEntry($script:MountPoint) | Should -BeFalse
     }
 }
+
+Describe "Live: staging and links (D9)" {
+    BeforeEach {
+        If ($script:Elevated -eq $false) { Set-ItResult -Skipped -Because "the live tests need an elevated session" }
+    }
+    It "removes only the junction, never its target or the target's files, when mountvol /D is given a junction (PaulBlart)" {
+        $Target = Join-Path -Path $TestDrive -ChildPath "junction target"
+        $null = New-Item -ItemType Directory -Path $Target -Force
+        Set-Content -LiteralPath (Join-Path -Path $Target -ChildPath "keep.txt") -Value "keep"
+        $Link = Join-Path -Path $script:Mount -ChildPath "junction-test"
+        $null = New-Item -ItemType Junction -Path $Link -Target $Target
+        $Process = Start-Process -Wait -NoNewWindow -PassThru -FilePath (Join-Path -Path $Env:SystemRoot -ChildPath "System32\mountvol.exe") -ArgumentList ("""" + $Link + """ /D")
+        # Whatever mountvol reports, the target and its file must survive
+        Get-Content -LiteralPath (Join-Path -Path $Target -ChildPath "keep.txt") | Should -Be "keep"
+        # Record what mountvol did with the junction itself, for the knowledge file
+        Write-Information -InformationAction Continue -MessageData ("mountvol /D on a junction exited with " + $Process.ExitCode + "; the junction " + $(If ([OzoISO]::TestEntry($Link)) { "still exists" } Else { "was removed" }))
+        If ([OzoISO]::TestEntry($Link)) { [System.IO.Directory]::Delete($Link) }
+    }
+    It "creates the staging folder for administrators only, owned by Administrators, and removes it" {
+        $Staging = Join-Path -Path $script:Mount -ChildPath "Live.staging"
+        $ISOObject = New-LiveISO
+        $ISOObject.PrepareStaging($Staging) | Should -BeTrue
+        $Acl = Get-Acl -LiteralPath $Staging
+        [OzoISO]::TestAdminOnlyAcl($Acl) | Should -BeTrue
+        $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be "S-1-5-32-544"
+        $ISOObject.RemoveStaging($Staging)
+        [OzoISO]::TestEntry($Staging) | Should -BeFalse
+    }
+    It "copies a build folder with robocopy without following a junction in it" {
+        $Build = Join-Path -Path $script:Lab -ChildPath "Builds\Robo"
+        $Elsewhere = Join-Path -Path $TestDrive -ChildPath "robo elsewhere"
+        $null = New-Item -ItemType Directory -Path $Build, $Elsewhere -Force
+        Set-Content -LiteralPath (Join-Path -Path $Build -ChildPath "Autounattend.xml") -Value "xml"
+        Set-Content -LiteralPath (Join-Path -Path $Elsewhere -ChildPath "secret.txt") -Value "secret"
+        $null = New-Item -ItemType Junction -Path (Join-Path -Path $Build -ChildPath "link") -Target $Elsewhere
+        $Staging = Join-Path -Path $script:Mount -ChildPath "Robo.staging"
+        $ISOObject = New-LiveISO
+        $ISOObject.PrepareStaging($Staging) | Should -BeTrue
+        $ISOObject.CopyBuildFiles($Build, $Staging) | Should -BeTrue
+        Get-Content -LiteralPath (Join-Path -Path $Staging -ChildPath "Autounattend.xml") | Should -Be "xml"
+        Test-Path -LiteralPath (Join-Path -Path $Staging -ChildPath "link") | Should -BeFalse
+        $ISOObject.RemoveStaging($Staging)
+        [System.IO.Directory]::Delete((Join-Path -Path $Build -ChildPath "link"))
+        Get-Content -LiteralPath (Join-Path -Path $Elsewhere -ChildPath "secret.txt") | Should -Be "secret"
+    }
+}

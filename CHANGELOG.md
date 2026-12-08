@@ -2,6 +2,9 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-07|1.1.0|Security: the script never writes, moves or deletes anything in `Builds`, which the operator can now edit without elevating. It copies the build folder into an administrators-only staging folder in `Mount` without following links, builds there and removes it at the end. A build folder that holds a junction or symbolic link is refused.|
+|2026-Dec-07|1.1.0|Changed: the custom ISOs are saved in the Downloads folder of the account signed in to the desktop, not the elevated account's, and take that folder's permissions.|
+|2026-Dec-07|1.1.0|Added: a warning when accounts other than administrators and the operator can change the lab folder, as they can an older `C:\ozo-ad-lab`.|
 |2026-Dec-07|1.1.0|Changed: each evaluation ISO is mounted without a drive letter, at a folder in the lab's `Mount` folder (for example `C:\ozo-lab\Mount\microsoft-windows-client-evaluation`), instead of to a drive letter, so it no longer appears in Explorer, where an open window could keep it from being dismounted. The mount point is always removed, even after a failure. A mount point or mounted evaluation ISO left by an interrupted earlier run is cleaned up first.|
 |2026-Dec-07|1.1.0|Changed: the lab's `Mount` folder must exist; if it's missing, the script says so and builds nothing. `ozo-lab-implement-prerequisites -Customization` creates it.|
 |2026-Dec-07|1.1.0|Changed: a failed dismount message now gives the error and says to close any window using the ISO's files and run the script again.|

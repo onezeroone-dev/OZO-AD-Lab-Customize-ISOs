@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (D9 built, worktree `operator-access`)
+
+- Agents: Pshelly
+- Built D9 in a worktree: staging in `Mount`, robocopy, reparse refusals, operator's Downloads, legacy warning. 16 new unit tests, 3 new Live tests. `mountvol /D` on a junction unconfirmed (unelevated: Access is denied, exit 1, nothing changed). Not merged or pushed.
+
 ## 2026-12-07 (Mount folder, D8; build test)
 
 - Agents: consultant, Pshelly, PaulBlart

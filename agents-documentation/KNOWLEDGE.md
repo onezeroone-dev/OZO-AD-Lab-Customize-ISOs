@@ -46,3 +46,10 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 ## Hypotheses to test
 
 - DISM cmdlets (`Export-WindowsImage`) and `Mount-DiskImage` behave the same under PowerShell 7; the script only claims 5.1. **Hypothesis**.
+
+## Staging (D9, built 2026-12-07 in worktree `operator-access`)
+
+- **`mountvol /D` on a junction:** unelevated it prints "Access is denied." and exits 1, leaving the junction and its target untouched (Pshelly, scratch test, 2026-12-07, **Verified**). Elevated behaviour **unconfirmed**; the Live test `removes only the junction, never its target` checks that the target survives and prints what mountvol did.
+- **Test doubles:** a filtered `Get-Acl` mock has no fallback in Pester 6, so a default `Get-Acl` mock reads the real ACL through .NET (a module-qualified `Get-Acl` inside the mock recursed and hung the run). The fail-closed `Invoke-CimMethod` mock removes the `InputObject` type, because the first mock fixes parameter types. Staging creation is swapped in the test copy for `Get-OZOTestStagingSecurity`, which records the requested ACL. **Verified**.
+- Against `HEAD`'s script the new suite fails whole (the test copy throws when the staging-creation call is missing), so it proves "fails on old code" only bluntly. **Verified** 2026-12-07.
+- A same-volume `Move-Item` keeps a file's existing ACEs instead of inheriting the new folder's, hence `InheritAccess` after the move to Downloads. **Inferred** (documented NTFS behaviour), unit test mocks `Set-Acl`.
