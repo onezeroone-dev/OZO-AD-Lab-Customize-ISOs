@@ -2,9 +2,10 @@
 
 Newest first. Use 3–6 lines per session.
 
-## 2026-12-07 (Mount folder, D8)
+## 2026-12-07 (Mount folder, D8; build test)
 
-- Agents: consultant, Pshelly
+- Agents: consultant, Pshelly, PaulBlart
+- First build-test run: both ISOs reached oscdimg, which failed with "Access is denied" on `Builds\<X>\Autounattend.xml` (probably the hand-fill `icacls`, see Implement-Prerequisites KNOWLEDGE.md). The human approved D8's sub-folders and fail-on-missing-Mount. PaulBlart's operator-access design became D9 (item 1 open).
 - Added `.gitattributes` (`* text=auto eol=crlf`) and renormalised, in its own commit.
 - The human decided the evaluation ISOs mount in `Mount`, not to drive letters (D8). Pshelly built it with `Mount-DiskImage -NoDriveLetter` and mountvol, stale mount point cleanup and 11 unit tests (fail on the old code), plus a Live set. 50/50 on 7 and 5.1; PSSA 0. Live tests not yet run elevated.
 

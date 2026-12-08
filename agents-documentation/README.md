@@ -33,8 +33,8 @@ anyone new. Commela builds the credits in the repo's root README from this
 list, so keep it accurate and don't remove past contributors.
 
 - Claude (consultant): onboarding setup and coordination
-- Pshelly: PowerShell expert; onboarding plan; code review; C:\ozo-lab default, safety fixes and Pester suite; rerun skip (D6) (2026-12-05)
-- PaulBlart: security review; SECURITY.md review (2026-12-05)
+- Pshelly: PowerShell expert; onboarding plan; code review; C:\ozo-lab default, safety fixes and Pester suite; rerun skip (D6) (2026-12-05); Mount folder mounts, D8 (2026-12-07)
+- PaulBlart: security review; SECURITY.md review (2026-12-05); operator access design, D9 (2026-12-07)
 - Dinny: operator-experience review, no-prompt boot proposal (2026-12-05)
 - Commela: documentation and comment review; README, CHANGELOG 1.1.0, help and comments (2026-12-05)
 - Lawra: licensing review; `.NOTES` licence text, terms wording and SECURITY.md (2026-12-05)
