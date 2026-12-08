@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (D9 built, D10, D11)
+
+- Agents: consultant, Pshelly, PaulBlart, Contesta
+- Pshelly built D9 staging and D11 (F1/F3); the human kept the boot prompt (D10). Contesta's gaps filled. Real build from staging produced both ISOs and the lab installed from them. 98/98.
+
 ## 2026-12-07 (Contesta's audit gaps)
 
 - Agents: Pshelly
