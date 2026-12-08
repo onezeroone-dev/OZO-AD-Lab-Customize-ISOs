@@ -957,7 +957,7 @@ Describe "ozo-ad-lab-customize-isos" {
             $Errors = @($global:OZOTestLog | Where-Object { $_.Level -eq "Error" })
             $Errors.Count | Should -Be 1
             $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherA + ") and "))
-            $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherB + ")), so the script can't tell which account the ISOs are for"))
+            $Errors[0].Message | Should -Match ([Regex]::Escape("(" + $OtherB + "). The script can't tell which account the ISOs are for"))
             Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
             Should -Invoke -CommandName Start-Process -Times 0 -Exactly
             $global:LASTEXITCODE | Should -Be 1

@@ -26,7 +26,11 @@
 
     Run ozo-lab-implement-prerequisites -Customization first; it installs the Windows ADK Deployment Tools, extracts the OZO Lab release to C:\ozo-lab and downloads the evaluation ISOs into its ISO folder.
 
-    For each ISO, the script copies the build folder (Builds\Client or Builds\Server, where the operator edits the answer file and build scripts) into a new staging folder in the lab's Mount folder that only administrators can change, without following junctions or symbolic links, and never writes, moves or deletes anything in the build folder; it refuses a build folder that holds a junction or symbolic link. It mounts the evaluation ISO without a drive letter at a folder in the lab's Mount folder (for example C:\ozo-lab\Mount\microsoft-windows-client-evaluation), so it never appears in Explorer as a drive; copies its contents into the staging folder, where the ISO's files replace any of the operator's files with the same name; keeps only the Windows edition the lab uses (index 1 of the client evaluation ISO, index 2 of the server evaluation ISO); and creates the ISO with oscdimg. The staging folder is removed at the end, even after a failure, so the build needs no more disk space than earlier versions, which copied the evaluation ISO into the build folder. The ISOs are saved in the Downloads folder of the account signed in to the desktop, which may not be the elevated account running the script. Each ISO is given its own permissions (full control for that account, Administrators and SYSTEM) while it is still in the lab's ISO folder, and only then moved; the script refuses to save an ISO in a Downloads folder that is, or sits below, a junction or symbolic link. If File Explorer runs as more than one account in this session, the script can't tell whose Downloads folder to use, so it builds nothing, names the accounts and exits with 1. If accounts other than administrators and the operator can change the lab folder, as they can a C:\ozo-ad-lab from earlier versions, the script warns, but still builds. The mount point is always removed and the evaluation ISO always dismounted, even after a failure. A mount point or mounted evaluation ISO left by an interrupted earlier run is removed or dismounted first. The Mount folder must exist; ozo-lab-implement-prerequisites -Customization creates it. An ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped and isn't built again; one in your Downloads folder is unblocked first, and if that fails, the failure is reported instead. An ISO is not built if its evaluation ISO, build folder or the Mount folder is missing, or if oscdimg.exe isn't installed.
+    For each ISO, the script copies the build folder (Builds\Client or Builds\Server, where the operator edits the answer file and build scripts) into a new staging folder in the lab's Mount folder that only administrators can change. It copies without following junctions or symbolic links, refuses a build folder that is, or holds, one (the operator can turn a build folder into a junction), and never writes, moves or deletes anything in the build folder. It then mounts the evaluation ISO without a drive letter at a folder in the lab's Mount folder (for example C:\ozo-lab\Mount\microsoft-windows-client-evaluation), so it never appears in File Explorer as a drive, and copies its contents into the staging folder, where the ISO's files replace any of the operator's files with the same name. It keeps only the Windows edition the lab uses (index 1 of the client evaluation ISO, index 2 of the server evaluation ISO) and creates the ISO with oscdimg. The staging folder is removed at the end, even after a failure, so the build needs no more disk space than earlier versions, which copied the evaluation ISO into the build folder.
+
+    The ISOs are saved in the Downloads folder of the account signed in to the desktop, which may not be the elevated account running the script. Each ISO is given its own permissions (full control for that account, Administrators and SYSTEM) while it is still in the lab's ISO folder, and only then moved; the script refuses to save an ISO in a Downloads folder that is, or sits below, a junction or symbolic link. If File Explorer runs as more than one account in this session, the script can't tell whose Downloads folder to use, so it builds nothing, names the accounts and exits with 1. If accounts other than administrators and the operator can change the lab folder, as they can a C:\ozo-ad-lab from earlier versions, the script warns, but still builds.
+
+    The mount point is always removed and the evaluation ISO always dismounted, even after a failure. A mount point or mounted evaluation ISO left by an interrupted earlier run is removed or dismounted first. The Mount folder must exist; ozo-lab-implement-prerequisites -Customization creates it. An ISO that already exists in your Downloads folder or the lab's ISO folder is reported as skipped and isn't built again; one in your Downloads folder is unblocked first, and if that fails, the failure is reported instead. An ISO is not built if its evaluation ISO, build folder or the Mount folder is missing, or if oscdimg.exe isn't installed.
 
     The script writes its messages through OZOLogger. It exits with 0 when every ISO it was asked to build was built or was skipped because it already existed, and 1 otherwise.
     .PARAMETER OZOADLabDir
@@ -87,7 +91,7 @@ Class Main {
         # Determine if Explorer runs as more than one account in this session; then the operator is unknown, so refuse (the human, 2026-12-07)
         If ($DesktopSids.Count -gt 1) {
             # Several accounts; log the refusal naming each, set the exit code and build nothing
-            $this.ozoLogger.Write(("Refusing to build the ISOs, because File Explorer runs as more than one account in this session (" + (@($DesktopSids | ForEach-Object { [Main]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + "), so the script can't tell which account the ISOs are for. Close the File Explorer windows of every account but yours, or sign out and back in, and run this script again."),"Error")
+            $this.ozoLogger.Write(("Refusing to build the ISOs, because File Explorer runs as more than one account in this session: " + (@($DesktopSids | ForEach-Object { [Main]::GetAccountName($_) + " (" + $_ + ")" }) -join " and ") + ". The script can't tell which account the ISOs are for. Close the File Explorer windows of every account but yours, or sign out and back in, and run this script again."),"Error")
             $this.ExitCode = 1
             $this.ozoLogger.Write("Process complete.","Information")
             return
@@ -403,7 +407,7 @@ Class OzoISO {
             # Build folder exists; the operator can change it, so make sure it holds only ordinary files and folders, which this script copies without following links
             [String] $Link = ""
             Try {
-                # Determine if the build folder or Builds is itself a reparse point; otherwise find the first one inside
+                # Determine if the build folder or Builds is itself a reparse point, then find the first one inside; load-bearing, because the operator can empty a build folder and turn it into a junction (Implement-Prerequisites D22)
                 ForEach ($Folder in @((Split-Path -Path $CustomISOBuildDir -Parent),$CustomISOBuildDir)) {
                     If ([OzoISO]::TestReparsePoint($Folder) -eq $true) { $Link = $Folder; break }
                 }
@@ -578,12 +582,12 @@ Class OzoISO {
     }
     # METHODS: TestReparsePoint static method
     static [Boolean] TestReparsePoint([String]$Path) {
-        # Return whether the item itself is a reparse point (a mount point, junction or symbolic link), without following it
+        # Return whether the item itself is a reparse point (a mount point, junction or symbolic link), without following it; load-bearing, because the operator can turn a build folder into a junction (Implement-Prerequisites D22)
         return (([System.IO.File]::GetAttributes($Path) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
     }
     # METHODS: FindReparsePoint static method
     static [String] FindReparsePoint([String]$Path) {
-        # Return the first junction or symbolic link inside the folder, or an empty string; Windows PowerShell 5.1 follows junctions with -Recurse, so the walk stops at the first match, before going through it
+        # Return the first junction or symbolic link inside the folder, or an empty string, stopping at the first match because Windows PowerShell 5.1 follows junctions with -Recurse; load-bearing, because the operator can turn any folder under Builds into a junction (Implement-Prerequisites D22)
         $Link = Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 } | Select-Object -First 1
         # Determine if one was found
         If ($null -eq $Link) {
@@ -637,7 +641,7 @@ Class OzoISO {
         Try {
             # Determine if a staging folder is left over; checked without following it
             If ([OzoISO]::TestEntry($StagingDir) -eq $true) {
-                # Determine if it is, or holds, a junction or symbolic link; this script never creates one, so leave it alone
+                # Determine if it is, or holds, a junction or symbolic link; this script never creates one, so leave it alone rather than delete through it elevated (keep this check; Implement-Prerequisites D22)
                 If ([OzoISO]::TestReparsePoint($StagingDir) -eq $true -Or [String]::IsNullOrEmpty([OzoISO]::FindReparsePoint($StagingDir)) -eq $false) {
                     $this.Messages.Add(($StagingDir + " is, or holds, a junction or symbolic link, which this script never creates; remove it and run this script again"))
                     return $false
@@ -663,7 +667,7 @@ Class OzoISO {
     }
     # METHODS: CopyBuildFiles method
     Hidden [Boolean] CopyBuildFiles($BuildDir,$StagingDir) {
-        # Try to copy the operator's answer file and build scripts into the staging folder with robocopy, which skips junctions (/XJ) and copies a symbolic link as a link instead of following it (/SL); the files take the staging folder's admin-only permissions
+        # Try to copy the operator's answer file and build scripts into the staging folder with robocopy, which skips junctions (/XJ) and copies a symbolic link as a link instead of following it (/SL); the files take the staging folder's admin-only permissions; keep /XJ and /SL, because the operator can plant links in Builds (Implement-Prerequisites D22)
         Try {
             $Process = Start-Process -Wait -NoNewWindow -PassThru -FilePath $this.roboCopyExePath -ArgumentList ("""" + $BuildDir.TrimEnd("\") + """ """ + $StagingDir.TrimEnd("\") + """ /E /XJ /SL /R:0 /W:0 /NP /NJH /NJS /NFL /NDL") -ErrorAction Stop
             # Determine if robocopy failed; exit codes 0 to 7 are success, 8 and above mean some files weren't copied
@@ -671,7 +675,7 @@ Class OzoISO {
                 $this.Messages.Add(("robocopy exited with " + $Process.ExitCode + " while copying " + $BuildDir + " to " + $StagingDir))
                 return $false
             }
-            # Determine if the copy holds a junction or symbolic link, which another account could have put in Builds after it was checked
+            # Determine if the copy holds a junction or symbolic link, which the operator or another account could have put in Builds after it was checked; load-bearing, because /SL copies a symbolic link as a link (Implement-Prerequisites D22)
             [String] $Link = [OzoISO]::FindReparsePoint($StagingDir)
             If ([String]::IsNullOrEmpty($Link) -eq $false) {
                 $this.Messages.Add(($Link + " is a junction or symbolic link (a reparse point) copied from " + $BuildDir + "; remove the link and run this script again"))

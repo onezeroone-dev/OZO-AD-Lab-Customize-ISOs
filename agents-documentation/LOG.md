@@ -2,6 +2,11 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (docs pass, D22 comments)
+
+- Agents: consultant, Commela, Contesta
+- Commela's docs pass; refusal message reworded (test updated); reparse-point checks commented as load-bearing after PaulBlart showed the operator can junction a build folder (Implement-Prerequisites D22). 98/98. Contesta's rerun in progress at handoff.
+
 ## 2026-12-08 (D9 built, D10, D11)
 
 - Agents: consultant, Pshelly, PaulBlart, Contesta

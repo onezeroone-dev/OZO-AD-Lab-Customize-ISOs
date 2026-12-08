@@ -38,14 +38,22 @@ None.
 
 1. **The human, when convenient:** `icacls "$HOME\Downloads\OZO-AD-Lab-Server.iso"`
    shows the operator, Administrators and SYSTEM, none `(I)`.
-2. **Commela** reviews help (`:29`, `.DESCRIPTION`), README (`:28`, `:94`,
-   the 8-step list, step 7, the F3 paragraph), CHANGELOG, and the refusal
-   message ending "(SID))".
+2. **Done 2026-12-08 (Commela):** help, README (now 9 steps), CHANGELOG,
+   licence wording; the two-accounts refusal message (`:89`) lost its
+   "(SID))" and its assertion (`Tests\Unit\CustomizeISOs.Tests.ps1:960`)
+   changed with it; every reparse-point check is commented as load-bearing
+   (Implement-Prerequisites D22: the operator can turn a build folder into
+   a junction, and these checks are what refuse it). 98/98 on 7 and 5.1.
+   **Contesta's official rerun was running at handoff:** if her verdict
+   isn't in LOG.md, rerun her, including that the `:89` assertions still
+   pin both accounts' names and SIDs.
 3. **Optional (PaulBlart):** a test that a hidden child reparse point in
    `Builds\<X>` is refused (the walk uses `-Force`, `:587`, so it should be).
 4. **Elevated Live set** (`Invoke-Pester -Path .\Tests\Live -Output Detailed`):
    includes whether `mountvol /D` on a junction removes only the junction.
-5. **At release** (after OZO-Lab v2.0.0): CHANGELOG dates, `merge-release`.
+5. **At release** (after OZO-Lab v2.0.0): CHANGELOG dates, and make
+   *Downloads* italic throughout the CHANGELOG (the 2026-12-05 rows write it
+   plainly; the human agreed 2026-12-08); then `merge-release`.
 
 ## Done but unverified
 
