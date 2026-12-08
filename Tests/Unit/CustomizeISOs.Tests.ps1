@@ -21,7 +21,7 @@ BeforeAll {
     ForEach ($Name in @("New-OZOLogger", "Mount-DiskImage", "Get-DiskImage", "Get-Volume", "Dismount-DiskImage", "Export-WindowsImage")) {
         # Determine if the command is unavailable
         If ($null -eq (Get-Command -Name $Name -ErrorAction SilentlyContinue)) {
-            $null = New-Item -Path ("Function:\global:" + $Name) -Value ([ScriptBlock]::Create('[CmdletBinding()] Param ($ImagePath, $SourceImagePath, $SourceIndex, $DestinationImagePath, [Parameter(ValueFromPipeline = $true)]$DiskImage) Process { throw "Stub" }')) -Force
+            $null = New-Item -Path ("Function:\global:" + $Name) -Value ([ScriptBlock]::Create('[CmdletBinding()] Param ($ImagePath, $SourceImagePath, $SourceIndex, $DestinationImagePath, [Switch]$NoDriveLetter, [Parameter(ValueFromPipeline = $true)]$DiskImage) Process { throw "Stub" }')) -Force
             $global:OZOTestStubNames.Add($Name)
         }
     }
@@ -66,7 +66,7 @@ AfterAll {
     $Env:SystemDrive = $script:RealEnvironment.SystemDrive
     ${Env:ProgramFiles(x86)} = $script:RealEnvironment.ProgramFilesX86
     ForEach ($Name in $global:OZOTestStubNames) { Remove-Item -Path ("Function:\global:" + $Name) -ErrorAction SilentlyContinue }
-    Remove-Variable -Name OZOTestStubNames, OZOTestLog, OZOTestExitCode -Scope Global -ErrorAction SilentlyContinue
+    Remove-Variable -Name OZOTestStubNames, OZOTestLog, OZOTestExitCode, OZOTestAttached, OZOTestMountVol, OZOTestMountAcl -Scope Global -ErrorAction SilentlyContinue
 }
 
 Describe "Script file" {
@@ -105,17 +105,40 @@ Describe "ozo-ad-lab-customize-isos" {
             $Logger | Add-Member -MemberType ScriptMethod -Name Write -Value { Param ([String]$Message, [String]$Level) $global:OZOTestLog.Add([PSCustomObject]@{ Level = $Level; Message = $Message }) }
             $Logger
         }
-        Mock -CommandName Mount-DiskImage -MockWith { }
+        # Track which images are attached, so Get-DiskImage reports what Mount-DiskImage and Dismount-DiskImage did
+        $global:OZOTestAttached = @{}
+        Mock -CommandName Mount-DiskImage -MockWith { $global:OZOTestAttached[[String]$ImagePath] = $true }
         # Return a client-only CIM instance, so it binds to Get-Volume's typed pipeline parameter as the real object does
-        Mock -CommandName Get-DiskImage -MockWith { New-CimInstance -ClassName MSFT_DiskImage -Namespace root/Microsoft/Windows/Storage -ClientOnly -Property @{ ImagePath = [String]$ImagePath } }
-        # Return a drive letter that exists (the Windows drive; the tests never change SystemRoot), because Join-Path checks the drive; Copy-Item is mocked, so nothing is read from it
-        Mock -CommandName Get-Volume -MockWith { [PSCustomObject]@{ DriveLetter = $Env:SystemRoot.Substring(0, 1) } }
+        Mock -CommandName Get-DiskImage -MockWith { New-CimInstance -ClassName MSFT_DiskImage -Namespace root/Microsoft/Windows/Storage -ClientOnly -Property @{ ImagePath = [String]$ImagePath; Attached = ($global:OZOTestAttached[[String]$ImagePath] -eq $true) } }
+        # Return a volume without a drive letter, named by its volume GUID path, as an ISO mounted with -NoDriveLetter is
+        Mock -CommandName Get-Volume -MockWith { [PSCustomObject]@{ DriveLetter = $null; Path = '\\?\Volume{00000000-0000-0000-0000-000000000001}\' } }
         Mock -CommandName Copy-Item -MockWith { }
-        Mock -CommandName Dismount-DiskImage -MockWith { }
+        Mock -CommandName Dismount-DiskImage -MockWith { $global:OZOTestAttached[[String]$ImagePath] = $false }
         Mock -CommandName Move-Item -MockWith { }
         Mock -CommandName Export-WindowsImage -MockWith { }
         Mock -CommandName Unblock-File -MockWith { }
         Mock -CommandName Start-Process -MockWith { [PSCustomObject]@{ ExitCode = $global:OZOTestExitCode } }
+        # Fake mountvol: attaching puts a file in the mount point folder, as the volume's contents appear there; /D removes the mount point and leaves an empty ordinary folder; each call and the folder's permissions are recorded
+        $global:OZOTestMountVol = [System.Collections.Generic.List[String]]::new()
+        $global:OZOTestMountAcl = [System.Collections.Generic.List[Object]]::new()
+        Mock -CommandName Start-Process -ParameterFilter { $FilePath -like "*\mountvol.exe" } -MockWith {
+            $global:OZOTestMountVol.Add("$ArgumentList")
+            If ("$ArgumentList" -match '^"(.+)" (\S+)$') {
+                $Folder = $Matches[1]
+                If ($Matches[2] -eq "/D") {
+                    If (([System.IO.File]::GetAttributes($Folder) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                        [System.IO.Directory]::Delete($Folder)
+                        $null = New-Item -ItemType Directory -Path $Folder
+                    } Else {
+                        Get-ChildItem -LiteralPath $Folder -Force | ForEach-Object { [System.IO.File]::Delete($_.FullName) }
+                    }
+                } Else {
+                    $global:OZOTestMountAcl.Add((Get-Acl -LiteralPath $Folder))
+                    [System.IO.File]::WriteAllText((Join-Path -Path $Folder -ChildPath "setup.exe"), "fake")
+                }
+            }
+            [PSCustomObject]@{ ExitCode = 0 }
+        }
     }
     AfterEach {
         $Env:USERPROFILE = $script:RealEnvironment.USERPROFILE
@@ -216,7 +239,7 @@ Describe "ozo-ad-lab-customize-isos" {
             Get-LogText | Should -Match "OZO-AD-Lab-Client results: Failed to export Index 1 from .*Injected export failure"
             Get-LogText | Should -Match "OZO-AD-Lab-Server results: Failed to export Index 2 from .*Injected export failure"
             Get-LogText | Should -Not -Match "results: Success"
-            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly -ParameterFilter { $FilePath -like "*\oscdimg.exe" }
             $global:LASTEXITCODE | Should -Be 1
         }
         It "dismounts the source ISO when copying its contents fails" {
@@ -358,6 +381,148 @@ Describe "ozo-ad-lab-customize-isos" {
         }
     }
 
+    Describe "Mount folder (D8)" {
+        It "regression: mounts each evaluation ISO without a drive letter at a folder in Mount named after it, copies from there, and removes the mount point and its folder before dismounting" {
+            $Root = New-TestHost
+            & $script:ScriptUnderTest
+            ForEach ($Name in @("microsoft-windows-client-evaluation", "microsoft-windows-server-evaluation")) {
+                $ISO = Join-Path -Path $Root -ChildPath ("ozo-lab\ISO\" + $Name + ".iso")
+                $MountPoint = Join-Path -Path $Root -ChildPath ("ozo-lab\Mount\" + $Name)
+                Should -Invoke -CommandName Mount-DiskImage -Times 1 -Exactly -ParameterFilter { $ImagePath -eq $ISO -and $NoDriveLetter.IsPresent }
+                # The volume is attached, then detached, at the folder, quoted and without a trailing backslash
+                $global:OZOTestMountVol | Should -Contain ('"' + $MountPoint + '" \\?\Volume{00000000-0000-0000-0000-000000000001}\')
+                $global:OZOTestMountVol | Should -Contain ('"' + $MountPoint + '" /D')
+                Should -Invoke -CommandName Copy-Item -Times 1 -Exactly -ParameterFilter { @($LiteralPath) -contains (Join-Path -Path $MountPoint -ChildPath "setup.exe") -and $Recurse.IsPresent }
+                Test-Path -LiteralPath $MountPoint | Should -BeFalse
+            }
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly -ParameterFilter { -not $NoDriveLetter.IsPresent }
+            Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly
+            # The Mount folder itself stays, and only the client and server mount points were used
+            Test-Path -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\Mount") -PathType Container | Should -BeTrue
+            $global:OZOTestMountVol.Count | Should -Be 4
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Success"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Success"
+        }
+        It "creates the mount point folder with only inherited permissions, so it keeps Mount's admin-only access" {
+            $null = New-TestHost
+            & $script:ScriptUnderTest
+            $global:OZOTestMountAcl.Count | Should -Be 2
+            ForEach ($Acl in $global:OZOTestMountAcl) {
+                $Acl.AreAccessRulesProtected | Should -BeFalse
+                @($Acl.Access | Where-Object { $_.IsInherited -eq $false }).Count | Should -Be 0
+            }
+        }
+        It "removes the mount point and dismounts when copying fails, and leaves Mount empty" {
+            $Root = New-TestHost
+            Mock -CommandName Copy-Item -MockWith { Write-Error -Message "Injected copy failure" }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            @($global:OZOTestMountVol | Where-Object { $_ -like "* /D" }).Count | Should -Be 2
+            Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly
+            @(Get-ChildItem -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\Mount") -Force).Count | Should -Be 0
+            Get-LogText | Should -Match "Failed to copy source ISO"
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "dismounts and removes the folder when mountvol can't attach the volume, and exits with 1" {
+            $Root = New-TestHost
+            Mock -CommandName Start-Process -ParameterFilter { $FilePath -like "*\mountvol.exe" } -MockWith { $global:OZOTestMountVol.Add("$ArgumentList"); [PSCustomObject]@{ ExitCode = 5 } }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: Failed to mount " + (Join-Path -Path $Root -ChildPath "ozo-lab\ISO\microsoft-windows-client-evaluation.iso") + " at " + (Join-Path -Path $Root -ChildPath "ozo-lab\Mount\microsoft-windows-client-evaluation")) + ".*mountvol exited with 5")
+            # Nothing was attached, so nothing is detached, but each image is dismounted and nothing is copied
+            @($global:OZOTestMountVol | Where-Object { $_ -like "* /D" }).Count | Should -Be 0
+            Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly
+            Should -Invoke -CommandName Copy-Item -Times 0 -Exactly
+            @(Get-ChildItem -LiteralPath (Join-Path -Path $Root -ChildPath "ozo-lab\Mount") -Force).Count | Should -Be 0
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "reports a mount point that can't be removed, still dismounts, builds nothing and exits with 1" {
+            $Root = New-TestHost
+            Mock -CommandName Start-Process -ParameterFilter { $FilePath -like "*\mountvol.exe" -and "$ArgumentList" -like "* /D" } -MockWith { $global:OZOTestMountVol.Add("$ArgumentList"); [PSCustomObject]@{ ExitCode = 2 } }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            $MountPoint = Join-Path -Path $Root -ChildPath "ozo-lab\Mount\microsoft-windows-client-evaluation"
+            Get-LogText | Should -Match ([Regex]::Escape("Failed to remove the mount point " + $MountPoint + " (mountvol exited with 2); run mountvol """ + $MountPoint + """ /D in an Administrator session"))
+            Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly
+            Should -Invoke -CommandName Export-WindowsImage -Times 0 -Exactly
+            Get-LogText | Should -Not -Match "results: Success"
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "regression: removes a stale mount point left by an interrupted run, without touching what it led to, then builds the ISO" {
+            $Root = New-TestHost
+            # A junction stands in for the stale mount point; it is a reparse point like a volume mount point, and an unelevated test can create it
+            $Target = Join-Path -Path $Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            Set-Content -LiteralPath (Join-Path -Path $Target -ChildPath "keep.txt") -Value "keep"
+            $MountPoint = Join-Path -Path $Root -ChildPath "ozo-lab\Mount\microsoft-windows-client-evaluation"
+            $null = New-Item -ItemType Junction -Path $MountPoint -Target $Target
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            # The stale mount point is removed before the new one is attached
+            $global:OZOTestMountVol[0] | Should -Be ('"' + $MountPoint + '" /D')
+            $global:OZOTestMountVol[1] | Should -BeLike ('"' + [WildcardPattern]::Escape($MountPoint) + '" \\?\Volume*')
+            Get-LogText | Should -Match ([Regex]::Escape("Found the mount point " + $MountPoint + " left by an interrupted earlier run; removing it"))
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: .*Success"
+            Get-Content -LiteralPath (Join-Path -Path $Target -ChildPath "keep.txt") | Should -Be "keep"
+            $global:LASTEXITCODE | Should -Be 0
+        }
+        It "refuses to mount when a stale mount point can't be removed, and exits with 1" {
+            $Root = New-TestHost
+            $Target = Join-Path -Path $Root -ChildPath "elsewhere"
+            $null = New-Item -ItemType Directory -Path $Target
+            $MountPoint = Join-Path -Path $Root -ChildPath "ozo-lab\Mount\microsoft-windows-client-evaluation"
+            $null = New-Item -ItemType Junction -Path $MountPoint -Target $Target
+            Mock -CommandName Start-Process -ParameterFilter { $FilePath -like "*\mountvol.exe" -and "$ArgumentList" -like "* /D" } -MockWith { $global:OZOTestMountVol.Add("$ArgumentList"); [PSCustomObject]@{ ExitCode = 2 } }
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: Found the mount point " + $MountPoint + " left by an interrupted earlier run; removing it;Failed to remove the mount point " + $MountPoint))
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly -ParameterFilter { $ImagePath -like "*client-evaluation.iso" }
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "dismounts an evaluation ISO that is already mounted before mounting it at the folder" {
+            $Root = New-TestHost
+            $ISO = Join-Path -Path $Root -ChildPath "ozo-lab\ISO\microsoft-windows-client-evaluation.iso"
+            $global:OZOTestAttached[$ISO] = $true
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: " + $ISO + " was already mounted; dismounting it;Success"))
+            Should -Invoke -CommandName Dismount-DiskImage -Times 2 -Exactly -ParameterFilter { $ImagePath -eq $ISO }
+            $global:LASTEXITCODE | Should -Be 0
+        }
+        It "refuses a mount point folder that isn't empty, and leaves its contents alone" {
+            $Root = New-TestHost
+            $MountPoint = Join-Path -Path $Root -ChildPath "ozo-lab\Mount\microsoft-windows-client-evaluation"
+            $null = New-Item -ItemType Directory -Path $MountPoint
+            Set-Content -LiteralPath (Join-Path -Path $MountPoint -ChildPath "keep.txt") -Value "keep"
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: " + $MountPoint + " isn't empty"))
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly -ParameterFilter { $ImagePath -like "*client-evaluation.iso" }
+            Get-Content -LiteralPath (Join-Path -Path $MountPoint -ChildPath "keep.txt") | Should -Be "keep"
+            Get-LogText | Should -Match "OZO-AD-Lab-Server results: Success"
+            $global:LASTEXITCODE | Should -Be 1
+        }
+        It "reuses an empty mount point folder left by an interrupted run" {
+            $Root = New-TestHost
+            $MountPoint = Join-Path -Path $Root -ChildPath "ozo-lab\Mount\microsoft-windows-client-evaluation"
+            $null = New-Item -ItemType Directory -Path $MountPoint
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match "OZO-AD-Lab-Client results: Success"
+            Test-Path -LiteralPath $MountPoint | Should -BeFalse
+        }
+        It "reports a missing Mount folder, doesn't create it, builds nothing and exits with 1" {
+            $Root = New-TestHost
+            $Mount = Join-Path -Path $Root -ChildPath "ozo-lab\Mount"
+            Remove-Item -LiteralPath $Mount
+            $global:LASTEXITCODE = -1
+            & $script:ScriptUnderTest
+            Get-LogText | Should -Match ([Regex]::Escape($Mount + " does not exist; run ozo-lab-implement-prerequisites -Customization, which creates it"))
+            Should -Invoke -CommandName Mount-DiskImage -Times 0 -Exactly
+            Test-Path -LiteralPath $Mount | Should -BeFalse
+            $global:LASTEXITCODE | Should -Be 1
+        }
+    }
+
     Describe "Failure paths" {
         It "reports a failed move of the custom ISO to Downloads, doesn't try to unblock it, doesn't report Success and exits with 1" {
             $null = New-TestHost
@@ -369,7 +534,7 @@ Describe "ozo-ad-lab-customize-isos" {
             Get-LogText | Should -Not -Match "results: Success"
             Should -Invoke -CommandName Unblock-File -Times 0 -Exactly
             # oscdimg ran, so only the last step failed
-            Should -Invoke -CommandName Start-Process -Times 2 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 2 -Exactly -ParameterFilter { $FilePath -like "*\oscdimg.exe" }
             $global:LASTEXITCODE | Should -Be 1
         }
         It "regression: reports a failed Unblock-File after the move as an unblock failure, not a failed move, and exits with 1" {
@@ -396,7 +561,7 @@ Describe "ozo-ad-lab-customize-isos" {
             Get-LogText | Should -Match ([Regex]::Escape("OZO-AD-Lab-Client results: Failed to move " + (Join-Path -Path $Root -ChildPath "ozo-lab\Builds\Client\sources\install.wim") + " to " + (Join-Path -Path $Root -ChildPath "ozo-lab\WIM\Windows Client")))
             Get-LogText | Should -Not -Match "results: Success"
             Should -Invoke -CommandName Export-WindowsImage -Times 0 -Exactly
-            Should -Invoke -CommandName Start-Process -Times 0 -Exactly
+            Should -Invoke -CommandName Start-Process -Times 0 -Exactly -ParameterFilter { $FilePath -like "*\oscdimg.exe" }
             $global:LASTEXITCODE | Should -Be 1
         }
         It "reports a failed dismount, builds nothing, doesn't report Success and exits with 1" {

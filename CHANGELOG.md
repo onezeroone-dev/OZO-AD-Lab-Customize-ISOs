@@ -2,6 +2,9 @@
 
 |Date|Version|Comment|
 |----|-------|-------|
+|2026-Dec-07|1.1.0|Changed: each evaluation ISO is mounted without a drive letter, at a folder in the lab's `Mount` folder (for example `C:\ozo-lab\Mount\microsoft-windows-client-evaluation`), instead of to a drive letter, so it no longer appears in Explorer, where an open window could keep it from being dismounted. The mount point is always removed, even after a failure. A mount point or mounted evaluation ISO left by an interrupted earlier run is cleaned up first.|
+|2026-Dec-07|1.1.0|Changed: the lab's `Mount` folder must exist; if it's missing, the script says so and builds nothing. `ozo-lab-implement-prerequisites -Customization` creates it.|
+|2026-Dec-07|1.1.0|Changed: a failed dismount message now gives the error and says to close any window using the ISO's files and run the script again.|
 |2026-Dec-05|1.1.0|Changed: the default lab folder is `C:\ozo-lab`, which `ozo-lab-implement-prerequisites -Customization` creates. If only the earlier `C:\ozo-ad-lab` exists, the script uses it. A folder given with `-OZOADLabDir` is used exactly. New alias: `-OZOLabDir`.|
 |2026-Dec-05|1.1.0|Fixed: `-WhatIf` and `-Confirm` now work; before, `-WhatIf` still built the ISOs.|
 |2026-Dec-05|1.1.0|Fixed: oscdimg's paths are quoted, so a lab folder with spaces works, and a failed oscdimg run is reported instead of being treated as success.|

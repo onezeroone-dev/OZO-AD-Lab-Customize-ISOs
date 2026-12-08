@@ -32,6 +32,14 @@ tests that fail on the old code: an Unblock-File failure was reported as a
 failed move, and a rerun left a still-blocked ISO skipped with exit 0 (D7).
 Paths with `[` or `]` were read as wildcards (now `-LiteralPath`).
 
+**2026-12-07, D8 (the human's decision):** each evaluation ISO now mounts
+with no drive letter at `<lab>\Mount\<source ISO name>` through mountvol;
+the mount point is removed and the image dismounted in `Finally`; a stale
+mount point or still-attached image from an interrupted run is cleaned up
+first; a missing `Mount` fails validation. Unit suite 50/50 on 7 and 5.1,
+PSSA 0 (Pshelly); not yet audited by Contesta. New Live set
+(`Tests\Live`), not yet run elevated. `.gitattributes` added (CRLF).
+
 ## Blocker
 
 None.
@@ -49,6 +57,11 @@ None.
    `merge-release`.
 
 ## Done but unverified
+
+- D8's elevated path: mountvol attaching and removing the ISO's volume at
+  a folder, and removing a dangling mount point. Run the Live tests in an
+  elevated session (`Invoke-Pester -Path .\Tests\Live -Output Detailed`),
+  or watch the next build test.
 
 - The script hasn't built a real ISO since these changes, including the
   unblock on rerun (D7).

@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-07 (Mount folder, D8)
+
+- Agents: consultant, Pshelly
+- Added `.gitattributes` (`* text=auto eol=crlf`) and renormalised, in its own commit.
+- The human decided the evaluation ISOs mount in `Mount`, not to drive letters (D8). Pshelly built it with `Mount-DiskImage -NoDriveLetter` and mountvol, stale mount point cleanup and 11 unit tests (fail on the old code), plus a Live set. 50/50 on 7 and 5.1; PSSA 0. Live tests not yet run elevated.
+
 ## 2026-12-05 (OZO Lab rework, phase 2 step 4: Contesta's audit)
 
 - Agents: consultant, Contesta, Pshelly, Commela

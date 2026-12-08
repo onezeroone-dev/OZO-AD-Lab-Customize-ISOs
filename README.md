@@ -25,7 +25,7 @@ The installation operator then runs `ozo-lab-implement-prerequisites -Installati
 ## Prerequisites
 - A Windows computer prepared with `ozo-lab-implement-prerequisites -Customization`, as described in [OZO Lab Part II: Customization Prerequisites](https://onezeroone.dev/ozo-lab-part-ii-customization-prerequisites/). That gives you:
   - the Windows ADK Deployment Tools, which include `oscdimg.exe`;
-  - the lab folder, `C:\ozo-lab`, with the OZO Lab release in it;
+  - the lab folder, `C:\ozo-lab`, with the OZO Lab release in it, and its empty `Mount` folder, which only administrators can open;
   - the Windows evaluation ISOs, `microsoft-windows-client-evaluation.iso` and `microsoft-windows-server-evaluation.iso`, in its `ISO` folder.
 - Windows PowerShell 5.1 or PowerShell 7, run as Administrator.
 - The [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module) module, version 1.1.0 or later.
@@ -82,14 +82,16 @@ This command shows which ISOs the script would build, without building anything.
 ## What the script does
 For each ISO, client first and then server, the script:
 
-1. checks that `oscdimg.exe`, the evaluation ISO and the build folder (`Builds\Client` or `Builds\Server` in the lab folder) exist, and that the custom ISO doesn't exist yet, in your *Downloads* folder or in the lab's `ISO` folder;
-2. mounts the evaluation ISO and copies its contents into the build folder, beside the lab's answer file (`Autounattend.xml`) and the `OZO AD Lab` folder of build scripts;
-3. dismounts the evaluation ISO;
+1. checks that `oscdimg.exe`, the evaluation ISO, the build folder (`Builds\Client` or `Builds\Server` in the lab folder) and the lab's `Mount` folder exist, and that the custom ISO doesn't exist yet, in your *Downloads* folder or in the lab's `ISO` folder;
+2. mounts the evaluation ISO without a drive letter, at a folder in `Mount` named after it (for example `C:\ozo-lab\Mount\microsoft-windows-client-evaluation`), and copies its contents into the build folder, beside the lab's answer file (`Autounattend.xml`) and the `OZO AD Lab` folder of build scripts;
+3. removes that mount point and its folder, and dismounts the evaluation ISO;
 4. keeps only the Windows edition that the lab uses: index 1 of the client evaluation ISO and index 2 of the server evaluation ISO;
 5. creates the custom ISO with `oscdimg.exe`, in the lab's `ISO` folder;
 6. moves the custom ISO to your *Downloads* folder and unblocks it.
 
-If the custom ISO already exists, the script skips it and says so. A custom ISO already in your *Downloads* folder is unblocked first; if that fails, the script reports the failure instead of skipping it. If any other check fails, that ISO isn't built, and the script says why. If a step fails, the script stops building that ISO and says which step failed. The evaluation ISO is always dismounted, even after a failure. The script never deletes a file it didn't create: if a Windows image (`sources\install.wim`) is left in the build folder from an earlier, interrupted run, the script stops rather than add to it, and asks you to remove it.
+If the custom ISO already exists, the script skips it and says so. A custom ISO already in your *Downloads* folder is unblocked first; if that fails, the script reports the failure instead of skipping it. If any other check fails, that ISO isn't built, and the script says why. If a step fails, the script stops building that ISO and says which step failed. The mount point is always removed and the evaluation ISO always dismounted, even after a failure.
+
+The evaluation ISOs are mounted in `Mount` rather than to drive letters on purpose: a drive letter appears in Explorer, and a window opened on it keeps the ISO in use, so it can't be dismounted. `Mount` keeps the lab folder's administrators-only permissions. If an earlier run was interrupted (for example by a restart), the script removes the mount point it left in `Mount`, and dismounts an evaluation ISO that is still mounted, before it mounts the ISO again; it says so in its messages. It refuses to use a folder in `Mount` that has files in it, and asks you to remove it. If `Mount` is missing, run `ozo-lab-implement-prerequisites -Customization` again, which creates it. The script never deletes a file it didn't create: if a Windows image (`sources\install.wim`) is left in the build folder from an earlier, interrupted run, the script stops rather than add to it, and asks you to remove it.
 
 The script writes its messages through OZOLogger, and ends with one of these exit codes:
 
@@ -120,7 +122,7 @@ The custom ISOs contain Microsoft's evaluation software, so Microsoft's licence 
 To report a security problem in this script, see [SECURITY.md](SECURITY.md).
 
 ## Running the tests
-The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.5 or later. They replace the disk image, Windows image and file commands, oscdimg and OZOLogger with test doubles, so they don't need the ADK or any ISO, and they never mount or build anything. They must not be run in an elevated session, and the test script refuses to run in one. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
+The unit tests are in the `Tests\Unit` folder and use [Pester](https://pester.dev) 5.5 or later. They replace the disk image, Windows image and file commands, oscdimg, mountvol and OZOLogger with test doubles, so they don't need the ADK or any ISO, and they never mount or build anything. They must not be run in an elevated session, and the test script refuses to run in one. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
 
 ```powershell
 pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
@@ -128,6 +130,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests
 ```
 
 The test script exits with `0` only when the whole run passed. Otherwise it exits with the number of failed tests, test files and setup blocks (at least `1`), so a test file that fails to load also fails the run. It writes a warning for each skipped test; skipped tests don't change the exit code. In an elevated session, it refuses to run and exits with `1`. Add `-Output Detailed` to list every test. To install Pester, run `Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck`; `-Force` installs it beside the Pester 3.4.0 that ships with Windows.
+
+The live tests in `Tests\Live` mount a tiny ISO, built with `oscdimg.exe` under Pester's temporary `TestDrive`, at a folder the way the script does, and check that a mount point left by an interrupted run is cleaned up. They never touch the lab folder. They need an elevated session and the ADK, and skip themselves otherwise. In an elevated session, run:
+
+```powershell
+Invoke-Pester -Path .\Tests\Live -Output Detailed
+```
+
+In Windows PowerShell 5.1, run `Import-Module -Name Pester -MinimumVersion 5.5.0` first.
 
 To check the code with [PSScriptAnalyzer](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/overview), run:
 
