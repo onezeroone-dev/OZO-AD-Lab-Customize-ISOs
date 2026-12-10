@@ -1,5 +1,8 @@
 # OZO AD Lab Customize ISOs
 
+> [!WARNING]
+> **Deprecated.** This script is being replaced by [OZO-Lab-Customize-ISOs](https://github.com/onezeroone-dev/OZO-Lab-Customize-ISOs), which will customize the installer ISOs for both the AD lab and the Linux lab; see that repository for its status. `ozo-ad-lab-customize-isos` 1.0.1 stays on the PowerShell Gallery as it is, but it won't be updated, and this repository is archived.
+
 ## Description
 An interactive script that automates [part](https://onezeroone.dev/active-directory-lab-part-ii-customize-the-installer-isos/) of a One Zero One [series](https://onezeroone.dev/active-directory-lab-part-i-introduction/) that illustrates how to automate the process of deploying an AD Lab. It customizes Microsoft installer ISOs for use with the [One zero One AD Lab](https://github.com/onezeroone-dev/OZO-AD-Lab/releases/tag/v0.0.3). If a customized ISO is found, it is skipped.
 
